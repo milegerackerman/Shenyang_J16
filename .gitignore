@@ -1,0 +1,18 @@
+# Build artifacts & large binary assets (distributed via GitHub Releases)
+*.nobp
+*.dll
+*.zip
+*.rar
+*.7z
+*.blend
+*.blend1
+*.fbx
+*.wav
+*.ogg
+*.mp3
+*.log
+backup_*/
+release_artifact/
+.vs/
+obj/
+bin/

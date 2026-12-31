@@ -1,0 +1,48 @@
+# Changelog — Shenyang J-16 Strike Flanker
+
+## [1.4.4] — 2026-12-31
+### Fixed & Improved
+- **Zero-Occlusion `TargetCam` / EOTS Optics Guard**: Repositioned donor `camMountForward`, `camMountRear`, and `camMountLanding` out of the J-16 nose radome and tail sting, and added a URP `RenderPipelineManager` own-airframe hide/restore pass exclusively around `TargetCam.cam` — completely eliminating internal bulkhead/nose occlusion across 360° tracking.
+- **Nose Gear Headlight Cockpit-Bleed Fix**: Added a real fighter nose-gear down-lock microswitch cutting `gearLight_F` power & lens glow while gear is stowed or in transit (`retract > 0.03`), plus calibrated a strict `-14.0°` downward `22°` spotlight cone (`-3.0°` top edge) and Layer 3/14 exclusion so zero light ever bleeds into the cockpit.
+- **Smart RWR Voice Discipline (`J16CatgirlVoiceWarningController`)**:
+  - Edge-triggered radar lock warnings (silent during continuous tracking; only speaks on new lock acquisition after 15 s clear sky or new emitter, `25.0 s` default cooldown, `0.70×` softer mix, auto-suppressed during active missile warnings).
+  - Per-missile ID deduplication (`4.5 s` prompt alert for brand-new missiles; `14.0 s` repeat interval for the same missile).
+  - Hysteresis-latched Over-G (`< 6.5G` reset) and High-AoA (`< 18°` reset) alerts.
+  - Added `[CockpitVoice]` config entries: `EnableRadarLockVoice`, `RadarLockCooldownSec`, `MissileAlertCooldownSec`, and `CatgirlVoiceMuteKey`.
+
+## [1.4.3] — 2026-12-31
+### Added
+- **Multi-Ship Flight Zero-Overkill & Wingman Six-Saver (`J16FlightCoordinator`)**: Per-`FactionHQ` target & MCM claim deduplication across friendly J-16 flights plus Drag & Bag priority boost when bandits chase friendly tails.
+- **Rear-WSO Standoff SEAD / Anti-Ship / Precision Ground AI**: Automatically prioritizes enemy SAM radars → warships → ground armor/structures from 14–52 km standoff ranges with post-launch break-off away from SAM/CIWS threats.
+- **WVR Pugachev's Cobra Reversal**: Automated 2-phase 82° pitch-up airbraking Cobra + full-AB nose-drop 30 mm/AAM snap-shot counter-kill when a bandit closes on J-16's 6 o'clock (`< 1.38 km`).
+- **16 Granular AI Switches & Sliders**: Split all AI capabilities and cheat options into `[AI]`, `[AI_Features]`, and `[AI_Tuning]` in `com.j16.compat035.cfg` for instant Hardcore vs. Boss customization.
+
+## [1.4.2] — 2026-12-31
+### Added
+- **Active MCM (Missile-Counter-Missile) Interception & 30 mm CIWS**: AI J-16s intercept incoming enemy missiles mid-air (`36 m` proximity fireball detonation) with AAMs and close-in 30 mm bursts.
+- Broadened AAM station classifier (`WeaponInfo.missile` + `RoleIdentity.antiAir / antiMissile`) for full compatibility with Eroge `PL-12A` and third-party AAMs.
+- Added configurable Boss missile KLJ-7A ECCM anti-flare re-lock and tactical reload system.
+
+## [1.4.1] — 2026-12-31
+### Added
+- Introduced `GodBoss` AI tier (3D TVC super-maneuverability, WSO multi-target off-boresight salvos, DRFM terminal seeker spoofing, reinforced airframe) alongside fair `ApexAce` tier.
+
+## [1.4.0] — 2026-12-31
+### Added
+- **3 New 4K PBR Liveries + 2K `_Dmg` Maps** (8 total): `06_VKS_Su35S` (Baklazhan), `07_PLAAF_J11B` (Blacknose), and `08_Aggressor_Splinter`.
+- **2-Stage Retractable Aerial Refueling Probe (`RefuelPortV1`)**: Full C-31F 1.10.0 & ERS 1.6.0 standard compliance (Player, AI, and Multiplayer), 0 mm flush stowed trough, night inspection spotlight, and manual `F8` toggle.
+- **13 Embedded Gemini Catgirl PLAAF Cockpit Voice Alerts**: Synthesized 16 kHz radio-EQ Chinese neural voice warnings with priority queue.
+- **Apex Ace AI Controller**: Exclusive AI enhancement for AI-flown J-16s (0.22 s reflexes, 90° Doppler Notch, BVR loft & F-Pole crank, IR AB-chop).
+- Cleared final `groundHit_20mm` Blueprinter warning (zero warnings on load) and added Under-Intake multi-rack clearance guard.
+
+## [1.3.0 – 1.3.3] — 2026-12-31
+### Added & Changed
+- Replaced flat wing pylons with sculpted beveled fighter pylons (`smallFighter1_pylon`) + forward-shifted horizontal wingtip rails (`+0.58 m`), keeping native launcher rails visible in `J16_ErogeMountConfig.json` v3.
+- Added studio *The Dragon's Roar (且听龙吟)* takeoff BGM (`takeoffMusic`).
+- Built full double-sided 3D aviation internals (`BVHTree`-verified clearance) including KLJ-7A AESA radar bay, green primer ribs/spars, and twin WS-15 engine bays; refined realistic damage-alpha erosion and full 34-part physical structural breakup.
+- Converted internal cannon to authentic **30 mm GSh-30-1** with custom cockpit audio; removed hardened shelter spawn (`hangar_H`); added animated nose-wheel steering and dual-zone Flanker C* FLCS compromise tuning.
+- Added `ErogeWeaponPack 0.3.6+` soft-dependency auto-adapter and preset mount configs.
+
+## [1.0.0 – 1.2.1] — 2026-12-29 – 2026-12-30
+### Initial Flagship Build
+- Initial J-16 airframe conversion, 5× 4K PBR liveries, modern sculpted 3D tandem cockpit with K-36DM seats, native dual-pilot tandem ejection (`pilots[2]`), real framed rear-view mirrors, 4.2 s AVIC boot animation, dual 2K live MFDs + ISFD, purple anti-glare canopy film, twin WS-15 propulsion with 16-sector articulated nozzle iris petals, 2-stage hydraulic dorsal airbrake, landing gear PBR & ground-contact oleo sync, and $114M requisition pricing.
