@@ -3,7 +3,7 @@
 [![Game](https://img.shields.io/badge/Nuclear%20Option-0.35.4%20(Unity%206)-0b6bcb)](#installation--安装说明)
 [![Blueprinter](https://img.shields.io/badge/Blueprinter-2.2.1-2ea44f)](#installation--安装说明)
 [![RefuelPortV1](https://img.shields.io/badge/Aerial%20Refueling-C--31F%20%2F%20ERS%20RefuelPortV1-6f42c1)](#5-retractable-aerial-refueling-probe--cockpit-voice-alerts--伸缩受油管与语音告警)
-[![Release](https://img.shields.io/badge/Release-J16__1.4.4-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
+[![Release](https://img.shields.io/badge/Release-J16__1.5.0-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
 
 Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole strike fighter mod for **Nuclear Option 0.35**, featuring a 34-part physical breakup airframe with double-sided 3D aviation internals & KLJ-7A AESA radar bay, a modern sculpted tandem 3D cockpit with AVIC boot sequence, live dual MFDs, real rear-view mirrors, and zero-occlusion EOTS optics, 8× 4K PBR liveries with matching damage maps, twin WS-15 turbofans with articulated nozzle iris petals, custom Flanker C* FLCS with Pugachev's Cobra authority, authentic 30 mm GSh-30-1 autocannon, 12 sculpted conformal pylons with 3rd-party weapon pack auto-fitting, a 2-stage telescoping refueling probe (`RefuelPortV1`), Gemini Catgirl PLAAF cockpit voice warnings, and a deeply configurable multi-ship Ace / Boss AI system.
 
@@ -13,17 +13,21 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 
 ## Showcase / 预览图
 
-| PLAAF 61249 4K PBR Airframe / 整机与涂装 | Modern Sculpted 3D Cockpit & Dual MFDs / 现代立体 3D 座舱 |
+| PLAAF 61249 Realistic 4K PBR / 写实整机涂装 | Rivets, Panel Seams & Heat-Blued Titanium / 铆钉刻线与钛合金特写 |
 | :---: | :---: |
-| ![Airframe](docs/preview_airframe.png) | ![Cockpit](docs/preview_cockpit.png) |
+| ![Airframe](docs/preview_airframe.png) | ![Macro Panels](docs/preview_macro_panels.png) |
 
-| KLJ-7A AESA Radar & Double-Sided Internals / 机头内构与相控阵雷达 | 2-Stage Retractable Refueling Probe (`RefuelPortV1`) / 伸缩受油探管 |
+| Modern Sculpted 3D Cockpit & Dual MFDs / 现代立体 3D 座舱 | KLJ-7A AESA Radar & Double-Sided Internals / 机头内构与相控阵雷达 |
 | :---: | :---: |
-| ![AESA Internals](docs/preview_aesa_internals.png) | ![Refuel Probe](docs/preview_refuel_probe.png) |
+| ![Cockpit](docs/preview_cockpit.png) | ![AESA Internals](docs/preview_aesa_internals.png) |
 
-| VKS Su-35S Baklazhan Livery / 俄空天军苏-35S 涂装 | Aggressor Splinter Livery / 假想敌碎斑迷彩 |
+| 2-Stage Retractable Refueling Probe (`RefuelPortV1`) / 伸缩受油探管 | VKS Su-35S Baklazhan (Realistic 4K PBR) / 俄空天军苏-35S 写实涂装 |
 | :---: | :---: |
-| ![VKS Su-35S](docs/preview_livery_vks.png) | ![Aggressor Splinter](docs/preview_livery_aggressor.png) |
+| ![Refuel Probe](docs/preview_refuel_probe.png) | ![VKS Su-35S](docs/preview_livery_vks.png) |
+
+| Aggressor Splinter (Realistic 4K PBR) / 假想敌蓝军碎斑迷彩 |
+| :---: |
+| ![Aggressor Splinter](docs/preview_livery_aggressor.png) |
 
 ---
 
@@ -38,7 +42,9 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 
 ### 2. 34-Part Physical Breakup, Double-Sided 3D Internals & 8× 4K PBR Liveries / 34 部件解体、双面内构与 8 套 4K 涂装
 - **1:1 Donor-Matched 34-Part Breakup**: Zero-Flex intact visual tree decoupled from PhysX joints until structural detachment; progressive realistic damage shader + double-sided aviation green primer ribs, bulkheads, wing spars, twin WS-15 engine cores, and **KLJ-7A AESA radar array**.
-- **8× 4K PBR Liveries (+ 8 Matching 2K `_Dmg` Maps)**:
+- **8× Realistic DCS-Grade 4K PBR Liveries (+ 4K Sculpted Normal, 4K Metallic/Roughness, 2K Crevice AO & 8 Matching 2K `_Dmg` Maps, `v15.0`)**:
+  - True dielectric matte-satin military paint (`Metallic 0.03–0.09`, `Glossiness 0.22–0.34`), dead-matte composite radomes (`0.00 / 0.17`), and bare heat-blued brushed titanium twin WS-15 engine shrouds (`0.92–0.97 / 0.74–0.88`) — zero plastic look!
+  - Real J-16 recessed panel lines, rivet rows, access hatches, per-panel tonal variation, subtle airflow streaks, and 30 mm GSh-30-1 gun-gas blast plume cutting authentically through markings:
   1. `PLAAF Low-Vis Grey (61249)` — 解放军空军低可视度灰
   2. `Tactical Two-Tone Grey` — 战术双灰迷彩
   3. `PLANAF Naval Strike` — 海军航空兵海灰涂装
@@ -78,7 +84,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 4. *(Optional / 可选)* `ErogeWeaponPack`, `AryxWeaponsPack`, `C-31F Tanker` / `ERS` — automatically detected if installed; not required.
 
 ### Install Steps / 安装步骤
-1. Download **`Shenyang_J16_1.4.4.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
+1. Download **`Shenyang_J16_1.5.0.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
 2. Extract both files into your game's `BepInEx\plugins\` folder:
    ```text
    <Nuclear Option>\BepInEx\plugins\
@@ -122,6 +128,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 ├── .gitignore
 ├── docs/
 │   ├── preview_airframe.png
+│   ├── preview_macro_panels.png
 │   ├── preview_cockpit.png
 │   ├── preview_aesa_internals.png
 │   ├── preview_refuel_probe.png

@@ -62,17 +62,17 @@ public static class J16ModBuilder
         if (baseDef == null || baseParams == null || basePrefab == null)
             throw new Exception("Missing Multirole1 (KR-67) donor assets in _donotship!");
 
-        // Register ALL 8 4K Aerospace-Metal PBR Liveries (LiveryData assets — rich metallic satin gloss, NOT flat plastic!)
+        // Register ALL 8 Realistic DCS-Grade 4K PBR Liveries (calibrated military matte-satin Glossiness -> ZERO plastic!)
         var liveries = new (string displayName, string guid)[]
         {
-            ("PLAAF Low-Vis 61249",       CreateLiveryAsset("J16_Livery_01_PLAAF_61249",       LoadTex("Liveries/J16_Livery_01_PLAAF_61249.png",       maxSize: 4096), 0.56f)),
-            ("Theater Two-Tone Splinter", CreateLiveryAsset("J16_Livery_02_Tactical_TwoTone",  LoadTex("Liveries/J16_Livery_02_Tactical_TwoTone.png",  maxSize: 4096), 0.54f)),
-            ("PLANAF Sea-Blue Flanker",   CreateLiveryAsset("J16_Livery_03_PLANAF_Naval",      LoadTex("Liveries/J16_Livery_03_PLANAF_Naval.png",      maxSize: 4096), 0.58f)),
-            ("J-16D EW Ghost Grey",       CreateLiveryAsset("J16_Livery_04_J16D_LightGrey",    LoadTex("Liveries/J16_Livery_04_J16D_LightGrey.png",    maxSize: 4096), 0.52f)),
-            ("Night Obsidian Aggressor",  CreateLiveryAsset("J16_Livery_05_Night_Obsidian",    LoadTex("Liveries/J16_Livery_05_Night_Obsidian.png",    maxSize: 4096), 0.48f)),
-            ("VKS Su-35S Baklazhan",      CreateLiveryAsset("J16_Livery_06_VKS_Su35S",         LoadTex("Liveries/J16_Livery_06_VKS_Su35S.png",         maxSize: 4096), 0.58f)),
-            ("PLAAF J-11B Blacknose",     CreateLiveryAsset("J16_Livery_07_PLAAF_J11B",        LoadTex("Liveries/J16_Livery_07_PLAAF_J11B.png",        maxSize: 4096), 0.56f)),
-            ("Aggressor Blue Splinter",   CreateLiveryAsset("J16_Livery_08_Aggressor_Splinter",LoadTex("Liveries/J16_Livery_08_Aggressor_Splinter.png",maxSize: 4096), 0.55f)),
+            ("PLAAF Low-Vis 61249",       CreateLiveryAsset("J16_Livery_01_PLAAF_61249",       LoadTex("Liveries/J16_Livery_01_PLAAF_61249.png",       maxSize: 4096), 0.30f)),
+            ("Theater Two-Tone Splinter", CreateLiveryAsset("J16_Livery_02_Tactical_TwoTone",  LoadTex("Liveries/J16_Livery_02_Tactical_TwoTone.png",  maxSize: 4096), 0.28f)),
+            ("PLANAF Sea-Blue Flanker",   CreateLiveryAsset("J16_Livery_03_PLANAF_Naval",      LoadTex("Liveries/J16_Livery_03_PLANAF_Naval.png",      maxSize: 4096), 0.32f)),
+            ("J-16D EW Ghost Grey",       CreateLiveryAsset("J16_Livery_04_J16D_LightGrey",    LoadTex("Liveries/J16_Livery_04_J16D_LightGrey.png",    maxSize: 4096), 0.24f)),
+            ("Night Obsidian Aggressor",  CreateLiveryAsset("J16_Livery_05_Night_Obsidian",    LoadTex("Liveries/J16_Livery_05_Night_Obsidian.png",    maxSize: 4096), 0.22f)),
+            ("VKS Su-35S Baklazhan",      CreateLiveryAsset("J16_Livery_06_VKS_Su35S",         LoadTex("Liveries/J16_Livery_06_VKS_Su35S.png",         maxSize: 4096), 0.34f)),
+            ("PLAAF J-11B Blacknose",     CreateLiveryAsset("J16_Livery_07_PLAAF_J11B",        LoadTex("Liveries/J16_Livery_07_PLAAF_J11B.png",        maxSize: 4096), 0.30f)),
+            ("Aggressor Blue Splinter",   CreateLiveryAsset("J16_Livery_08_Aggressor_Splinter",LoadTex("Liveries/J16_Livery_08_Aggressor_Splinter.png",maxSize: 4096), 0.28f)),
         };
 
         var j16Params = Object.Instantiate(baseParams);
@@ -140,10 +140,11 @@ public static class J16ModBuilder
             bool dirty = false;
 
             bool isHiResCkp = fn.StartsWith("j16_interior_") || fn.StartsWith("j16_seat_") || fn.StartsWith("j16_console") || fn.StartsWith("j16_centerpanel_") || fn.StartsWith("j16_ecsvent_");
+            bool isHiResExt = (fn == "j16_exterior_normal.png" || fn == "j16_exterior_metallic.png");
 
             if (fn.Contains("_normal"))
             {
-                int targetSz = isHiResCkp ? 4096 : 2048;
+                int targetSz = (isHiResCkp || isHiResExt) ? 4096 : 2048;
                 if (ti.textureType != TextureImporterType.NormalMap) { ti.textureType = TextureImporterType.NormalMap; dirty = true; }
                 if (ti.maxTextureSize != targetSz) { ti.maxTextureSize = targetSz; dirty = true; }
                 if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
@@ -154,7 +155,7 @@ public static class J16ModBuilder
                 if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
                 if (ti.anisoLevel != 16) { ti.anisoLevel = 16; dirty = true; }
             }
-            else if ((fn.StartsWith("j16_livery_") && !fn.Contains("_dmg")) || isHiResCkp)
+            else if ((fn.StartsWith("j16_livery_") && !fn.Contains("_dmg")) || isHiResCkp || isHiResExt)
             {
                 bool isLin = fn.Contains("_metallic") || fn.Contains("_ao");
                 if (isLin && ti.sRGBTexture) { ti.sRGBTexture = false; dirty = true; }
@@ -360,9 +361,9 @@ public static class J16ModBuilder
 
         var extTex   = LoadTex("Liveries/J16_Livery_01_PLAAF_61249.png", maxSize: 4096);
         var extDmg01 = LoadTex("Liveries/J16_Livery_01_PLAAF_61249_Dmg.png", maxSize: 2048);
-        var extNorm  = LoadTex("J16_Exterior_Normal.png", isNormal: true, maxSize: 2048);
+        var extNorm  = LoadTex("J16_Exterior_Normal.png", isNormal: true, maxSize: 4096);
         var dmgNorm  = LoadTex("J16_Exterior_NormalDmg.png", isNormal: true, maxSize: 2048) ?? extNorm;
-        var extMet   = LoadTex("J16_Exterior_Metallic.png", isLinear: true, maxSize: 2048);
+        var extMet   = LoadTex("J16_Exterior_Metallic.png", isLinear: true, maxSize: 4096);
         var extAO    = LoadTex("J16_Exterior_AO.png", isLinear: true, maxSize: 2048);
 
         var detAlb   = LoadTex("J16_Details_Albedo.png", maxSize: 2048) ?? LoadTex("j_16_1_c_BaseColor.png", maxSize: 1024);
@@ -456,12 +457,12 @@ public static class J16ModBuilder
             if (m.HasProperty("_NormalDmg") && dmgNorm != null) m.SetTexture("_NormalDmg", dmgNorm);
             if (m.HasProperty("_Metallic") && extMet != null) m.SetTexture("_Metallic", extMet);
             if (m.HasProperty("_AO") && extAO != null) m.SetTexture("_AO", extAO);
-            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 1.25f);
-            if (m.HasProperty("_OcclusionStrength")) m.SetFloat("_OcclusionStrength", 0.85f);
+            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 1.15f);
+            if (m.HasProperty("_OcclusionStrength")) m.SetFloat("_OcclusionStrength", 0.95f);
             if (m.HasProperty("_HitPoints")) m.SetFloat("_HitPoints", 100f);
             if (m.HasProperty("_Damage")) m.SetFloat("_Damage", 0f);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.56f);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.58f);
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.30f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.36f);
             if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
             if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);

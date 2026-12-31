@@ -1,5 +1,12 @@
 # Changelog — Shenyang J-16 Strike Flanker
 
+## [1.5.0] — 2026-12-31
+### Realistic DCS-Grade 4K PBR Livery Overhaul (Zero Plastic!)
+- **True Physically-Based 4K `J16_Exterior_Metallic.png`**: Rebuilt painted military skin as true dielectric matte-satin coating (`Metallic p50 = 0.042`, `Smoothness p50 = 0.367`, calibrated `LiveryData.Glossiness = 0.22–0.34`) contrasting sharply against bare heat-blued brushed titanium WS-15 engine nacelles (`Metallic 0.92–0.97`, `Smoothness 0.74–0.88`), bare stainless 30 mm gun blast shield (`0.88`), leading-edge anti-erosion metal strips (`0.64`), and dead-matte composite dielectric radomes/fin tips (`0.00 / 0.17`).
+- **True 4K (`4096×4096`) Sculpted Aerospace Normal Map & Real J-16 Surface Life**: Extracted crisp real-world J-16 panel seams, rivet rows, access hatches, louvers, and per-panel roughness/tonal modulation with zero old-decal ghosting; recessed seams cut naturally through weathered aviation stencils and roundels.
+- **Calibrated Realistic Reflectance & Deeper 2K Crevice AO**: Re-tuned all 8 4K liveries (`PLAAF 61249`, `Two-Tone Splinter`, `PLANAF Naval`, `J-16D EW`, `Night Obsidian`, `VKS Su-35S Baklazhan`, `PLAAF J-11B Blacknose`, `Aggressor Blue Splinter`) for Nuclear Option's ACES sunlit exposure, plus subtle aerodynamic hydraulic/hinge streaks and 30 mm gun-gas blast plume.
+- **Runtime `J16LiveryApplier` Fix (`J16_Compat035.dll` v15.0)**: Extended per-livery `_Dmg` texture matching to cover all 8 liveries (`01`–`08`) and aligned runtime smoothness clamping with the matte-satin military coating range.
+
 ## [1.4.4] — 2026-12-31
 ### Fixed & Improved
 - **Zero-Occlusion `TargetCam` / EOTS Optics Guard**: Repositioned donor `camMountForward`, `camMountRear`, and `camMountLanding` out of the J-16 nose radome and tail sting, and added a URP `RenderPipelineManager` own-airframe hide/restore pass exclusively around `TargetCam.cam` — completely eliminating internal bulkhead/nose occlusion across 360° tracking.

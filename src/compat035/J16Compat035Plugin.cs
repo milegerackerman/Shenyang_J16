@@ -128,7 +128,7 @@ namespace J16Compat035
                 PatchBlueprinterVersionCheck(harmony);
                 StartCoroutine(DelayedEnsurePatch());
                 StartCoroutine(DelayedWeaponPackSync());
-                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v14.4 initialized (FLCS={EnableDigitalFlcs.Value}, AceAI={AceAiTier.Value}, Scope={AiScope.Value}, CatgirlRWR={EnableCatgirlVoiceAlerts.Value}, RadarVoice={EnableRadarLockVoice.Value}, ProbeKey={RefuelProbeToggleKey.Value}).");
+                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.0 initialized (FLCS={EnableDigitalFlcs.Value}, AceAI={AceAiTier.Value}, Scope={AiScope.Value}, CatgirlRWR={EnableCatgirlVoiceAlerts.Value}, RadarVoice={EnableRadarLockVoice.Value}, ProbeKey={RefuelProbeToggleKey.Value}).");
             }
             catch (Exception ex)
             {
@@ -2046,11 +2046,8 @@ namespace J16Compat035
                     var tex = m.GetTexture("_BaseMap") as Texture2D ?? m.GetTexture("_MainTex") as Texture2D;
                     if (tex == null) continue;
                     tex = J16Compat035Plugin.EnsureValidDmgAlpha(tex);
-                    if (m.name.Contains("01_")) _dmgByKey["01"] = tex;
-                    else if (m.name.Contains("02_")) _dmgByKey["02"] = tex;
-                    else if (m.name.Contains("03_")) _dmgByKey["03"] = tex;
-                    else if (m.name.Contains("04_")) _dmgByKey["04"] = tex;
-                    else if (m.name.Contains("05_")) _dmgByKey["05"] = tex;
+                    foreach (var k in new[] { "01", "02", "03", "04", "05", "06", "07", "08" })
+                        if (m.name.Contains(k + "_")) { _dmgByKey[k] = tex; break; }
                 }
             }
         }
@@ -2060,7 +2057,7 @@ namespace J16Compat035
             ScanDamageMatHolder();
             if (livTex == null) return null;
             string n = livTex.name ?? "";
-            foreach (var k in new[] { "01", "02", "03", "04", "05" })
+            foreach (var k in new[] { "01", "02", "03", "04", "05", "06", "07", "08" })
                 if (n.Contains("_" + k + "_") && _dmgByKey.TryGetValue(k, out var dt)) return dt;
             return _dmgByKey.TryGetValue("01", out var fb) ? fb : null;
         }
@@ -2085,7 +2082,7 @@ namespace J16Compat035
                     if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", livery.Texture);
                     if (dmgTex != null && m.HasProperty("_BasecolorDmg")) m.SetTexture("_BasecolorDmg", dmgTex);
                     if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", livery.Glossiness);
-                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", Mathf.Clamp(livery.Glossiness, 0.28f, 0.72f));
+                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", Mathf.Clamp(livery.Glossiness, 0.18f, 0.44f));
                     if (m.HasProperty("_HitPoints") && m.GetFloat("_HitPoints") > 99.5f) m.SetFloat("_HitPoints", 100f);
                 }
             }
