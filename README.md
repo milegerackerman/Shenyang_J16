@@ -3,7 +3,7 @@
 [![Game](https://img.shields.io/badge/Nuclear%20Option-0.35.4%20(Unity%206)-0b6bcb)](#installation--安装说明)
 [![Blueprinter](https://img.shields.io/badge/Blueprinter-2.2.1-2ea44f)](#installation--安装说明)
 [![RefuelPortV1](https://img.shields.io/badge/Aerial%20Refueling-C--31F%20%2F%20ERS%20RefuelPortV1-6f42c1)](#5-retractable-aerial-refueling-probe--cockpit-voice-alerts--伸缩受油管与语音告警)
-[![Release](https://img.shields.io/badge/Release-J16__1.5.1-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
+[![Release](https://img.shields.io/badge/Release-J16__1.5.2-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
 
 Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole strike fighter mod for **Nuclear Option 0.35**, featuring a 34-part physical breakup airframe with double-sided 3D aviation internals & KLJ-7A AESA radar bay, a modern sculpted tandem 3D cockpit with AVIC boot sequence, live dual MFDs, real rear-view mirrors, and zero-occlusion EOTS optics, 8× 4K PBR liveries with matching damage maps, twin WS-15 turbofans with articulated nozzle iris petals, custom Flanker C* FLCS with Pugachev's Cobra authority, authentic 30 mm GSh-30-1 autocannon, 12 sculpted conformal pylons with 3rd-party weapon pack auto-fitting, a 2-stage telescoping refueling probe (`RefuelPortV1`), Gemini Catgirl PLAAF cockpit voice warnings, and a deeply configurable multi-ship Ace / Boss AI system.
 
@@ -62,7 +62,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 - **30 mm GSh-30-1 Autocannon & Takeoff BGM**: Real right-LERX 30 mm cannon with custom cockpit burst/stop audio + studio *The Dragon's Roar (且听龙吟)* takeoff music.
 
 ### 4. Conformal Sculpted Pylons & 3rd-Party Weapon Packs / 12 挂架共形挂架与武器包自动适配
-- **8 Hardpoint Sets / 12 Conformal Stations** using sculpted beveled fighter pylons + forward-aligned horizontal wingtip AAM rails + optional carrier **Tail Hook** (Set 7).
+- **8 Hardpoint Sets / 12 Conformal Stations (`v15.2`)**: Sculpted beveled fighter pylons + **permanent 3.67 m 1,489-vert sculpted Flanker `APU-73` horizontal wingtip launch rails** (always visible even when clean, with nav-lights seated in the rail teardrop blisters) + optional carrier **Tail Hook** (Set 7), protected by a 4-layer J-16 Hardpoint Freedom Guard (`HardpointIndex 0..13`, zero cross-station conflicts even with 3rd-party overhaul/weapon mods).
 - Soft-dependency auto-adapter (`J16MountAutoFitter` + `J16_ErogeMountConfig.json`) for **ErogeWeaponPack (0.3.6+)** and **AryxWeaponsPack (1.1.3+)** — preserves native launcher rails cleanly with automatic under-intake clearance guards.
 
 ### 5. Retractable Aerial Refueling Probe & Cockpit Voice Alerts / 伸缩受油管与语音告警
@@ -86,7 +86,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 4. *(Optional / 可选)* `ErogeWeaponPack`, `AryxWeaponsPack`, `C-31F Tanker` / `ERS` — automatically detected if installed; not required.
 
 ### Install Steps / 安装步骤
-1. Download **`Shenyang_J16_1.5.1.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
+1. Download **`Shenyang_J16_1.5.2.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
 2. Extract both files into your game's `BepInEx\plugins\` folder:
    ```text
    <Nuclear Option>\BepInEx\plugins\

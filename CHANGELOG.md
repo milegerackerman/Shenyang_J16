@@ -1,5 +1,12 @@
 # Changelog — Shenyang J-16 Strike Flanker
 
+## [1.5.2] — 2027-01-01
+### Fixed — Iconic Permanent Flanker Wingtip Rails & Zero Hardpoint Conflicts
+- **Restored Real 1,489-Vertex Sculpted Flanker `APU-73` Wingtip Launch Rails**: Replaced the legacy 24-vertex placeholder strip in `J16_Pylons.fbx` with the full 3.67 m sculpted Flanker wingtip rail geometry from `J16_Production.blend` (complete with pointed nose cone & teardrop nav-light bulb), mounted permanently on `wingtip_L` / `wingtip_R` (`pylonOptions = []` on Set 6 so empty loadouts & 3rd-party weapon packs NEVER hide the wingtip rails!) while retaining full 8-livery support and physical wingtip breakup. Aligned `navlight_L/R` directly onto the sculpted rail bulbs (`±7.412, +0.214, -4.199`) and aligned `hardpoint_wingtip_L/R` flush sideways on the outer launch rail.
+- **Eliminated All Cross-Station Hardpoint Conflicts (Outer Wing vs. Mid Wing `-` Lock / Loadout Wipe)**:
+  - Baked unique sequential `HardpointIndex = 0..13` across all 8 sets (`0..7`) in `J16ModBuilder.cs` with `precludingHardpointSets = []` and `SymmetryWithPrev = false`, and populated 0.35.4's 8-slot `AircraftParameters.DefaultPlayerLoadout`.
+  - Added a J-16-scoped 4-layer **Hardpoint Freedom Guard** (`SanitizeJ16HardpointSets` + Harmony patches on `HardpointSet.BlockedByOtherHardpoint`, `LoadoutSelector.ShowHardpoints`, `WeaponSelector.SetInteractable`, and `WeaponManager.SpawnWeapons`) so even 3rd-party overhaul/weapon-pack mods can never inject preclusion rules or lock Mid Wing as `"-"` / wipe Sets 1–4 when equipping Outer Wing stations.
+
 ## [1.5.1] — 2027-01-01
 ### Fixed & Upgraded (6-Point Polish & Bilingual Cockpit Voice)
 - **Eliminated Left Horizontal Stabilizer Square Patch (All 8 Liveries)**: Removed the leftover UV pylon-swatch overwrite at `(0.1016, 0.4141)` in `stage4_realistic_pbr_all8.py` and regenerated all 8 realistic 4K PBR liveries (`maxDiff ≤ 3.1/255` across every horizontal stabilator).

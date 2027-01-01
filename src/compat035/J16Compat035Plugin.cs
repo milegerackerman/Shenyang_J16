@@ -63,6 +63,8 @@ namespace J16Compat035
         private static AudioClip[] _vanilla30mmClips;
         private static bool _vanilla30mmSearched;
         private static readonly Dictionary<int, Texture2D> _repairedDmgCache = new Dictionary<int, Texture2D>();
+        private static readonly HashSet<HardpointSet> _j16HardpointSets = new HashSet<HardpointSet>();
+        private static readonly HashSet<string> _loggedPreclusionBlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private void Awake()
         {
@@ -134,7 +136,7 @@ namespace J16Compat035
                 PatchBlueprinterVersionCheck(harmony);
                 StartCoroutine(DelayedEnsurePatch());
                 StartCoroutine(DelayedWeaponPackSync());
-                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.1 initialized (FLCS={EnableDigitalFlcs.Value}, AceAI={AceAiTier.Value}, Scope={AiScope.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}, LangKey={VoiceLanguageSwitchKey.Value}, RadarVoice={EnableRadarLockVoice.Value}, ProbeKey={RefuelProbeToggleKey.Value}).");
+                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.2 initialized (FLCS={EnableDigitalFlcs.Value}, AceAI={AceAiTier.Value}, Scope={AiScope.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}, LangKey={VoiceLanguageSwitchKey.Value}, RadarVoice={EnableRadarLockVoice.Value}, ProbeKey={RefuelProbeToggleKey.Value}).");
             }
             catch (Exception ex)
             {
@@ -170,7 +172,10 @@ namespace J16Compat035
                     foreach (var def in enc.aircraft)
                         if (def != null && def.jsonKey == AircraftKey) { j16Def = def; break; }
                     if (j16Def != null && j16Def.unitPrefab != null)
+                    {
+                        SanitizeJ16HardpointSets(j16Def.unitPrefab);
                         EnsureThirdPartyWeaponPackMounts(enc, j16Def.unitPrefab);
+                    }
                 }
                 catch (Exception ex) { Log.LogWarning("[J16WeaponPacks] Delayed sync skipped: " + ex.Message); }
             }
@@ -635,18 +640,38 @@ namespace J16Compat035
                 j16Ac.cockpitViewPoint.localPosition = new Vector3(0.0f, 1.36f, 7.03f);
             }
 
-            // 7. Verify all 7 HardpointSets have non-null UnitPart, arrays, and clean HardpointIndex
+            // 7. Verify all 8 HardpointSets have non-null UnitPart, clean HardpointIndex, ZERO precluding/symmetry conflicts,
+            //    and permanent always-visible Flanker wingtip launch rails (J16_Pylon_Wingtip_L/R)!
+            SanitizeJ16HardpointSets(j16Root);
+
+            if (isPrefab)
+                Log.LogInfo($"[J16Audio] Synced {syncedAc} Aircraft sources, spool={diagSpool}(awake={diagSpoolAwake}), AB={diagAb}(awake={diagAbAwake}).");
+        }
+
+        internal static void SanitizeJ16HardpointSets(GameObject j16Root)
+        {
+            if (j16Root == null) return;
             var wm = j16Root.GetComponentInChildren<WeaponManager>(true);
             var fallbackPart = j16Root.GetComponentInChildren<UnitPart>(true);
             if (wm != null && wm.hardpointSets != null)
             {
                 int hpIdx = 0;
-                foreach (var hs in wm.hardpointSets)
+                for (int si = 0; si < wm.hardpointSets.Length; si++)
                 {
-                    if (hs == null || hs.hardpoints == null) continue;
+                    var hs = wm.hardpointSets[si];
+                    if (hs == null) continue;
+                    _j16HardpointSets.Add(hs);
                     hs.SymmetryWithPrev = false;
                     hs.SymmetryName = string.Empty;
-                    if (hs.precludingHardpointSets != null) hs.precludingHardpointSets.Clear();
+                    if (hs.precludingHardpointSets == null)
+                        hs.precludingHardpointSets = new List<byte>();
+                    else if (hs.precludingHardpointSets.Count > 0)
+                    {
+                        if (_loggedPreclusionBlocks.Add($"sanitize:{si}:{hs.name}"))
+                            Log?.LogInfo($"[J16HardpointGuard] Cleared {hs.precludingHardpointSets.Count} external precludingHardpointSets entry(s) on J-16 Set {si} ('{hs.name}').");
+                        hs.precludingHardpointSets.Clear();
+                    }
+                    if (hs.hardpoints == null) continue;
                     foreach (var hp in hs.hardpoints)
                     {
                         if (hp == null) continue;
@@ -656,12 +681,33 @@ namespace J16Compat035
                         if (hp.BuiltInTurrets == null) hp.BuiltInTurrets = new Turret[0];
                         if (hp.bayDoors == null) hp.bayDoors = new BayDoor[0];
                         hp.HardpointIndex = hpIdx++;
+                        // Detach permanent sculpted Flanker wingtip rails from Hardpoint.ShowPylon toggle so they NEVER vanish when empty!
+                        if (J16MountAutoFitter.IsWingtipHardpoint(hp))
+                        {
+                            if (hp.Pylon != null) hp.Pylon.enabled = true;
+                            var pylonArr = GetField<Array>(hp, "pylonOptions");
+                            if (pylonArr != null && pylonArr.Length > 0)
+                            {
+                                for (int pi = 0; pi < pylonArr.Length; pi++)
+                                {
+                                    var elem = pylonArr.GetValue(pi);
+                                    var rend = elem != null ? GetField<Renderer>(elem, "renderer") : null;
+                                    if (rend != null) rend.enabled = true;
+                                }
+                                var elemType = pylonArr.GetType().GetElementType();
+                                if (elemType != null) SetField(hp, "pylonOptions", Array.CreateInstance(elemType, 0));
+                            }
+                            hp.Pylon = null;
+                        }
                     }
                 }
             }
-
-            if (isPrefab)
-                Log.LogInfo($"[J16Audio] Synced {syncedAc} Aircraft sources, spool={diagSpool}(awake={diagSpoolAwake}), AB={diagAb}(awake={diagAbAwake}).");
+            // Guarantee permanent sculpted Flanker wingtip rails stay visible on intact wingtips
+            foreach (var mr in j16Root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (mr != null && (mr.gameObject.name == "J16_Pylon_Wingtip_L" || mr.gameObject.name == "J16_Pylon_Wingtip_R"))
+                    mr.enabled = true;
+            }
         }
 
         private static AudioSource CloneAudioSource(GameObject target, GameObject srcRoot, AudioSource src, string childName)
@@ -707,6 +753,20 @@ namespace J16Compat035
                 var mrm = Pick(3, "AAM2", "AAM4");
                 var srm = Pick(5, "AAM3", "AAM1");
                 var tip = Pick(6, "AAM3", "AAM1");
+                // Update 0.35.4 DefaultPlayerLoadout cleanly to all 8 J-16 sets (avoids 7-vs-8 donor Multirole1 mismatch!)
+                try
+                {
+                    var defLo = new NuclearOption.SavedMission.Loadout();
+                    var mList = defLo.mounts;
+                    if (mList != null)
+                    {
+                        mList.Clear();
+                        foreach (var w in new[] { gun, bvr, bvr, mrm, mrm, srm, tip, null })
+                            mList.Add(w != null ? new NuclearOption.SavedMission.Loadout.Mount(w) : new NuclearOption.SavedMission.Loadout.Mount());
+                        parms.DefaultPlayerLoadout = defLo;
+                    }
+                }
+                catch { }
                 var loadouts = GetField<IList>(parms, "loadouts");
                 if (loadouts != null && loadouts.Count > 0)
                 {
@@ -1262,6 +1322,126 @@ namespace J16Compat035
                     fitter.ScheduleFit(__instance, __result, hardpointSet, mount.WeaponMount);
                     var gearComp = aircraft.GetComponent<J16GearLoadCompensator>() ?? aircraft.gameObject.AddComponent<J16GearLoadCompensator>();
                     gearComp.NotifyLoadChanged(aircraft);
+                }
+                catch { }
+            }
+
+            // J-16 Hardpoint Freedom Guard (v15.2):
+            //   Defeats any external overhaul/weapon-pack mod that injects precludingHardpointSets or SymmetryWithPrev
+            //   onto J-16's 8 independent stations (prevents Mid Wing locking as '-' or Outer Wing clearing Sets 1-4!).
+            [HarmonyPatch(typeof(HardpointSet), nameof(HardpointSet.BlockedByOtherHardpoint))]
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            private static bool OnHardpointSetBlockedPrefix(HardpointSet __instance, ref bool __result)
+            {
+                if (__instance != null && _j16HardpointSets.Contains(__instance))
+                {
+                    if (__instance.precludingHardpointSets != null && __instance.precludingHardpointSets.Count > 0)
+                    {
+                        if (_loggedPreclusionBlocks.Add($"blocked:{__instance.name}"))
+                            Log?.LogInfo($"[J16HardpointGuard] Blocked external hardpoint conflict on J-16 '{__instance.name}' (cleared {__instance.precludingHardpointSets.Count} preclusion entries).");
+                        __instance.precludingHardpointSets.Clear();
+                    }
+                    __result = false;
+                    return false;
+                }
+                return true;
+            }
+
+            [HarmonyPatch(typeof(LoadoutSelector), "ShowHardpoints")]
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            private static void OnLoadoutSelectorShowHardpointsPrefix(LoadoutSelector __instance)
+            {
+                try
+                {
+                    var ac = __instance != null ? GetField<Aircraft>(__instance, "aircraft") : null;
+                    if (IsJ16(ac)) SanitizeJ16HardpointSets(ac.gameObject);
+                }
+                catch { }
+            }
+
+            [HarmonyPatch(typeof(LoadoutSelector), "ShowHardpoints")]
+            [HarmonyPostfix]
+            [HarmonyPriority(Priority.Last)]
+            private static void OnLoadoutSelectorShowHardpointsPostfix(LoadoutSelector __instance)
+            {
+                try
+                {
+                    var ac = __instance != null ? GetField<Aircraft>(__instance, "aircraft") : null;
+                    if (!IsJ16(ac)) return;
+                    SanitizeJ16HardpointSets(ac.gameObject);
+                    var selectors = GetField<List<WeaponSelector>>(__instance, "weaponSelectors");
+                    if (selectors != null)
+                    {
+                        for (int i = 0; i < selectors.Count; i++)
+                        {
+                            var ws = selectors[i];
+                            if (ws == null) continue;
+                            SetField(ws, "symmetryWeaponSelector", null);
+                            SetField(ws, "forceSymmetry", false);
+                            var dd = GetField<TMPro.TMP_Dropdown>(ws, "dropdown");
+                            if (dd != null) dd.interactable = true;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            [HarmonyPatch(typeof(WeaponSelector), nameof(WeaponSelector.SetInteractable))]
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            private static void OnWeaponSelectorSetInteractablePrefix(WeaponSelector __instance)
+            {
+                try
+                {
+                    if (__instance == null) return;
+                    var ac = GetField<Aircraft>(__instance, "aircraft");
+                    var hs = GetField<HardpointSet>(__instance, "hardpointSet");
+                    if (IsJ16(ac) || (hs != null && _j16HardpointSets.Contains(hs)))
+                    {
+                        if (hs != null)
+                        {
+                            _j16HardpointSets.Add(hs);
+                            hs.SymmetryWithPrev = false;
+                            if (hs.precludingHardpointSets != null && hs.precludingHardpointSets.Count > 0)
+                                hs.precludingHardpointSets.Clear();
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            [HarmonyPatch(typeof(WeaponSelector), nameof(WeaponSelector.SetInteractable))]
+            [HarmonyPostfix]
+            [HarmonyPriority(Priority.Last)]
+            private static void OnWeaponSelectorSetInteractablePostfix(WeaponSelector __instance)
+            {
+                try
+                {
+                    if (__instance == null) return;
+                    var ac = GetField<Aircraft>(__instance, "aircraft");
+                    var hs = GetField<HardpointSet>(__instance, "hardpointSet");
+                    if (!IsJ16(ac) && (hs == null || !_j16HardpointSets.Contains(hs))) return;
+                    var dd = GetField<TMPro.TMP_Dropdown>(__instance, "dropdown");
+                    if (dd != null && !dd.interactable) dd.interactable = true;
+                    var nmTxt = GetField<TMPro.TMP_Text>(__instance, "hardpointName");
+                    if (nmTxt != null && nmTxt.text == "-" && hs != null && !string.IsNullOrEmpty(hs.name))
+                        nmTxt.text = hs.name;
+                }
+                catch { }
+            }
+
+            [HarmonyPatch(typeof(WeaponManager), nameof(WeaponManager.SpawnWeapons))]
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            private static void OnWeaponManagerSpawnWeaponsPrefix(WeaponManager __instance)
+            {
+                try
+                {
+                    if (__instance == null) return;
+                    var ac = __instance.GetComponentInParent<Aircraft>();
+                    if (IsJ16(ac)) SanitizeJ16HardpointSets(ac.gameObject);
                 }
                 catch { }
             }

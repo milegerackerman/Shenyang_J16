@@ -1299,12 +1299,13 @@ public static class J16ModBuilder
             }
             else if (tn == "navlight_L")
             {
-                tr.position = root.transform.TransformPoint(new Vector3(-7.30f, +0.235f, -2.82f));
+                // Exact sculpted teardrop nav-light bulb on outer face of real 1,489-vert Flanker wingtip rail!
+                tr.position = root.transform.TransformPoint(new Vector3(-7.412f, +0.214f, -4.199f));
                 foreach (var ch in tr.GetComponentsInChildren<Transform>(true)) if (ch != tr) ch.localPosition = Vector3.zero;
             }
             else if (tn == "navlight_R")
             {
-                tr.position = root.transform.TransformPoint(new Vector3(+7.30f, +0.235f, -2.82f));
+                tr.position = root.transform.TransformPoint(new Vector3(+7.412f, +0.214f, -4.199f));
                 foreach (var ch in tr.GetComponentsInChildren<Transform>(true)) if (ch != tr) ch.localPosition = Vector3.zero;
             }
             else if (tn == "gearLight_F")
@@ -1805,22 +1806,24 @@ public static class J16ModBuilder
         var (pW3L,    hpW3L)    = BuildVanillaBeveledPylon("J16_Pylon_Wing3_L",  "hardpoint_wing3_L",  wing2L, sfPylonLL, new Vector3(-6.08f, +0.192f, -3.38f), new Vector3(0.88f, 0.88f, 0.92f), new Vector3(-6.08f, -0.054f, -2.99f));
         var (pW3R,    hpW3R)    = BuildVanillaBeveledPylon("J16_Pylon_Wing3_R",  "hardpoint_wing3_R",  wing2R, sfPylonRR, new Vector3(+6.08f, +0.192f, -3.38f), new Vector3(0.88f, 0.88f, 0.92f), new Vector3(+6.08f, -0.054f, -2.99f));
 
-        // Mount 2 livery-matched conformal HORIZONTAL wingtip rails from J16_Pylons.fbx (+0.58m forward hardpoint so tail fins align flush with wingtip trailing edge!)
+        // Mount 2 REAL 1,489-vert sculpted permanent Flanker APU-73 horizontal wingtip launch rails from J16_Pylons.fbx!
+        // These stay PERMANENTLY visible on wingtip_L / wingtip_R (even when Set 6 is empty — iconic Flanker silhouette!)
+        // and still receive all 8 liveries + UnitPart.damageMaterial + physical breakup when wingtips detach.
         var (pTipL,   hpTipL)   = MountPylonAndHardpoint("J16_Pylon_Wingtip_L", "hardpoint_wingtip_L", tipL);
         var (pTipR,   hpTipR)   = MountPylonAndHardpoint("J16_Pylon_Wingtip_R", "hardpoint_wingtip_R", tipR);
 
-        // Side-align Wingtip AAM rails 0mm FLUSH & ROLLED 90 DEG HORIZONTALLY against outer edge of wingtip rail!
-        // +0.58m forward Z puts AAM tail fins cleanly near wingtip trailing edge (no aft overhang!) while silver launchpylon1 rail bolts flush sideways!
+        // Side-align Wingtip AAM rails 0mm FLUSH & ROLLED ±90 DEG HORIZONTALLY against outer face of the 3.67m Flanker rail!
+        // Real rail spans Z=[-4.907, -1.237] (center Z=-3.072); +0.10m forward aligns missile tail fins flush with rail trailing edge.
         if (pTipL != null && hpTipL != null)
         {
             Bounds b = pTipL.bounds;
-            hpTipL.position = new Vector3(b.min.x, b.center.y, b.center.z + 0.58f);
+            hpTipL.position = new Vector3(b.min.x, b.center.y, b.center.z + 0.10f);
             hpTipL.rotation = root.transform.rotation * Quaternion.Euler(0f, 0f, -90f);
         }
         if (pTipR != null && hpTipR != null)
         {
             Bounds b = pTipR.bounds;
-            hpTipR.position = new Vector3(b.max.x, b.center.y, b.center.z + 0.58f);
+            hpTipR.position = new Vector3(b.max.x, b.center.y, b.center.z + 0.10f);
             hpTipR.rotation = root.transform.rotation * Quaternion.Euler(0f, 0f, +90f);
         }
 
@@ -1872,11 +1875,14 @@ public static class J16ModBuilder
         }
 
         // Wire authentic 30mm GSh-30-1 autocannon into Set 0 and align muzzle to J-16's real Right LERX cannon port!
+        int nextHpIndex = 0;
         if (gsh301Mount != null)
         {
             var set0 = sets.GetArrayElementAtIndex(0);
-            var s0Name = set0.FindPropertyRelative("name");
-            if (s0Name != null) s0Name.stringValue = "Internal 30mm GSh-30-1";
+            var s0Name = set0.FindPropertyRelative("name"); if (s0Name != null) s0Name.stringValue = "Internal 30mm GSh-30-1";
+            var s0Sym  = set0.FindPropertyRelative("SymmetryWithPrev"); if (s0Sym != null) s0Sym.boolValue = false;
+            var s0Snam = set0.FindPropertyRelative("SymmetryName"); if (s0Snam != null) s0Snam.stringValue = "";
+            var s0Pre  = set0.FindPropertyRelative("precludingHardpointSets"); if (s0Pre != null && s0Pre.isArray) s0Pre.arraySize = 0;
             var gunOpts = set0.FindPropertyRelative("weaponOptions");
             if (gunOpts != null && gunOpts.isArray)
             {
@@ -1887,7 +1893,9 @@ public static class J16ModBuilder
             var gunHps = set0.FindPropertyRelative("hardpoints");
             if (gunHps != null && gunHps.isArray && gunHps.arraySize > 0)
             {
-                var gunTr = gunHps.GetArrayElementAtIndex(0).FindPropertyRelative("transform")?.objectReferenceValue as Transform;
+                var hp0 = gunHps.GetArrayElementAtIndex(0);
+                var hi0 = hp0.FindPropertyRelative("HardpointIndex"); if (hi0 != null) hi0.intValue = nextHpIndex++;
+                var gunTr = hp0.FindPropertyRelative("transform")?.objectReferenceValue as Transform;
                 if (gunTr != null)
                 {
                     gunTr.position = root.transform.TransformPoint(new Vector3(+1.38f, +0.44f, +3.10f));
@@ -1953,6 +1961,7 @@ public static class J16ModBuilder
                     var dd = hp.FindPropertyRelative("doorOpenDuration"); if (dd != null) dd.floatValue = 0f;
                     var bw = hp.FindPropertyRelative("BuiltInWeapons"); if (bw != null && bw.isArray) bw.arraySize = 0;
                     var bt = hp.FindPropertyRelative("BuiltInTurrets"); if (bt != null && bt.isArray) bt.arraySize = 0;
+                    var hi = hp.FindPropertyRelative("HardpointIndex"); if (hi != null) hi.intValue = nextHpIndex++;
                     var po = hp.FindPropertyRelative("pylonOptions");
                     if (po != null && po.isArray)
                     {
@@ -1989,8 +1998,10 @@ public static class J16ModBuilder
         FillSet(5, "Outer Wing AAM (x2)", outerAamOpts,
             new[] { (hpW3L, PartOf(wing2L), pW3L), (hpW3R, PartOf(wing2R), pW3R) },
             new Vector3(1.0f, 1.0f, 4.8f), 900f);
+        // Pass (Renderer)null for Set 6 Pylon so vanilla Hardpoint.ShowPylon(false) & 3rd-party weapon packs
+        // NEVER hide the permanent sculpted 3.67m Flanker wingtip launch rails (J16_Pylon_Wingtip_L/R)!
         FillSet(6, "Wingtip AAM Rails (x2)", wingtipOpts,
-            new[] { (hpTipL, PartOf(tipL), pTipL), (hpTipR, PartOf(tipR), pTipR) },
+            new[] { (hpTipL, PartOf(tipL), (Renderer)null), (hpTipR, PartOf(tipR), (Renderer)null) },
             new Vector3(0.55f, 0.55f, 4.2f), 420f);
         FillSet(7, "Tail Hook (Optional)", hookOpts,
             new[] { (hpTailHook, PartOf(tailT), (Renderer)null) },
