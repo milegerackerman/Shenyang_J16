@@ -53,6 +53,11 @@ namespace J16Compat035
         internal static ConfigEntry<KeyCode> CatgirlVoiceMuteKey;
         internal static ConfigEntry<KeyCode> VoiceLanguageSwitchKey;
         internal static ConfigEntry<KeyCode> RefuelProbeToggleKey;
+        internal static ConfigEntry<bool> EnablePhysicalHUD;
+        internal static ConfigEntry<string> ExternalWeaponMode;
+        internal static ConfigEntry<string> ExcludeMountKeys;
+        internal static ConfigEntry<float> AirframeStrengthMultiplier;
+        internal static ConfigEntry<bool> IndestructibleCockpit;
 
         private static bool _prefabPatched;
         private static int _lastWeaponPackEncCount = -1;
@@ -65,6 +70,11 @@ namespace J16Compat035
         private static readonly Dictionary<int, Texture2D> _repairedDmgCache = new Dictionary<int, Texture2D>();
         private static readonly HashSet<HardpointSet> _j16HardpointSets = new HashSet<HardpointSet>();
         private static readonly HashSet<string> _loggedPreclusionBlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _quarantinedMountKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<AeroPart> _reinforcedAeroParts = new HashSet<AeroPart>();
+        private static string[] _cachedExcludeTokens;
+        private static string _cachedExcludeRaw;
+        private static bool _probingHardpointBlocks;
 
         private void Awake()
         {
@@ -127,6 +137,17 @@ namespace J16Compat035
                 "Hotkey to switch J-16 cockpit voice warnings live between Chinese and English mid-flight (default F10).");
             RefuelProbeToggleKey = Config.Bind("Refueling", "RefuelProbeToggleKey", KeyCode.F8,
                 "Manual hotkey to extend/retract J-16 aerial refueling probe (C-31F & ERS also extend it automatically).");
+            EnablePhysicalHUD = Config.Bind("HUD", "EnablePhysicalHUD", true,
+                "Assign Nuclear Option 0.35.4 Multirole1_PhysicalHUDExtras to J-16 to enable native 3D Physical HUD mode.");
+            ExternalWeaponMode = Config.Bind("WeaponPacks", "ExternalWeaponMode", "AllValidExternal",
+                "External 3rd-party weapon auto-registration mode for Sets 1-6: AllValidExternal (all valid weapon packs with strict non-weapon filter + auto-quarantine), KnownWeaponPacksOnly (ewp_/aryx_ only for faster UIPlus menu), or Off.");
+            ExcludeMountKeys = Config.Bind("WeaponPacks", "ExcludeMountKeys",
+                "baanish_centurion_wing_pods,centurion_wingpod,centurion_,uh60l_,cfa44_,doormen,fastrope,dircm,extrabattery",
+                "Comma/semicolon-separated case-insensitive substrings excluded from J-16 external weapon auto-registration (matched against jsonKey, mountName, prefab name, and weaponName).");
+            AirframeStrengthMultiplier = Config.Bind("Airframe", "AirframeStrengthMultiplier", 2.8f,
+                "Structural joint break-force/torque multiplier on J-16 airframe (1.0 - 6.0; default 2.8 with high-G floors so 15G-18G maneuvers never snap wings while missile hits & crashes still break up crisply).");
+            IndestructibleCockpit = Config.Bind("Airframe", "IndestructibleCockpit", true,
+                "Reinforce J-16 armored tandem cockpit survival cell so it never disintegrates or vanishes leaving pilots floating in thin air.");
 
             try
             {
@@ -136,7 +157,7 @@ namespace J16Compat035
                 PatchBlueprinterVersionCheck(harmony);
                 StartCoroutine(DelayedEnsurePatch());
                 StartCoroutine(DelayedWeaponPackSync());
-                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.2 initialized (FLCS={EnableDigitalFlcs.Value}, AceAI={AceAiTier.Value}, Scope={AiScope.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}, LangKey={VoiceLanguageSwitchKey.Value}, RadarVoice={EnableRadarLockVoice.Value}, ProbeKey={RefuelProbeToggleKey.Value}).");
+                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.3 initialized (FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, ExtWpns={ExternalWeaponMode.Value}, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
             }
             catch (Exception ex)
             {
@@ -394,6 +415,18 @@ namespace J16Compat035
                 var icon = GetMapIcon();
                 if (icon != null) j16Def.mapIcon = icon;
 
+                // Enable Nuclear Option 0.35.4 native 3D Physical HUD (Blueprinter 0.34 schema leaves physicalHUDExtras null!)
+                if (EnablePhysicalHUD != null && EnablePhysicalHUD.Value
+                    && donorDef != null && donorDef.aircraftParameters != null && j16Def.aircraftParameters != null)
+                {
+                    var donorPhysHud = donorDef.aircraftParameters.physicalHUDExtras;
+                    if (donorPhysHud != null && j16Def.aircraftParameters.physicalHUDExtras == null)
+                    {
+                        j16Def.aircraftParameters.physicalHUDExtras = donorPhysHud;
+                        Log.LogInfo($"[J16HUD] Physical HUDExtras assigned: {AircraftKey} -> {donorPhysHud.name} (0.35.4 3D Physical HUD enabled).");
+                    }
+                }
+
                 var prefab = j16Def.unitPrefab;
                 if (donorDef != null && donorDef.unitPrefab != null)
                     PatchAircraftObject(prefab, donorDef.unitPrefab, isPrefab: true);
@@ -402,7 +435,7 @@ namespace J16Compat035
                 FixDefaultLoadouts(j16Def, prefab);
 
                 _prefabPatched = true;
-                Log.LogInfo("[J16Init] Patched J16_StrikeFlanker prefab cleanly (Full Donor Audio, Glass, DmgAlpha, Hardpoints, Loadouts, WeaponPacks).");
+                Log.LogInfo("[J16Init] Patched J16_StrikeFlanker prefab cleanly (Full Donor Audio, PhysHUD, Glass, DmgAlpha, Hardpoints, Loadouts, WeaponPacks).");
             }
 
             if (liveInstance != null && donorDef != null && donorDef.unitPrefab != null)
@@ -670,6 +703,25 @@ namespace J16Compat035
                         if (_loggedPreclusionBlocks.Add($"sanitize:{si}:{hs.name}"))
                             Log?.LogInfo($"[J16HardpointGuard] Cleared {hs.precludingHardpointSets.Count} external precludingHardpointSets entry(s) on J-16 Set {si} ('{hs.name}').");
                         hs.precludingHardpointSets.Clear();
+                    }
+                    // Prune any invalid/non-weapon or excluded external mounts from Sets 1-6 (preserves Set 0 gun & Set 7 TailHook!)
+                    if (si >= 1 && si <= 6 && hs.weaponOptions != null)
+                    {
+                        int pruned = 0;
+                        for (int wi = hs.weaponOptions.Count - 1; wi >= 0; wi--)
+                        {
+                            var opt = hs.weaponOptions[wi];
+                            if (opt == null) continue; // Keep 'Empty' slot!
+                            string kLow = (opt.jsonKey ?? "").ToLowerInvariant();
+                            if (IsStockVanillaMountKey(kLow)) continue;
+                            if (IsInvalidOrExcludedExternalMount(opt))
+                            {
+                                hs.weaponOptions.RemoveAt(wi);
+                                pruned++;
+                            }
+                        }
+                        if (pruned > 0 && _loggedPreclusionBlocks.Add($"pruned:{si}:{hs.name}"))
+                            Log?.LogInfo($"[J16WeaponPacks] Pruned {pruned} invalid/excluded external mount(s) from J-16 Set {si} ('{hs.name}').");
                     }
                     if (hs.hardpoints == null) continue;
                     foreach (var hp in hs.hardpoints)
@@ -986,6 +1038,164 @@ namespace J16Compat035
             return false;
         }
 
+        private static string[] GetExcludeTokens()
+        {
+            string raw = ExcludeMountKeys != null ? (ExcludeMountKeys.Value ?? "") : "";
+            if (_cachedExcludeTokens != null && string.Equals(raw, _cachedExcludeRaw, StringComparison.Ordinal))
+                return _cachedExcludeTokens;
+            _cachedExcludeRaw = raw;
+            var list = new List<string>
+            {
+                // Built-in hard exclusions for foreign aircraft-exclusive pods / utility mounts that break UIPlus or HardpointSet blocking
+                "baanish_centurion_wing_pods", "centurion_wingpod", "uh60l_", "cfa44_extrabattery"
+            };
+            foreach (var tok in raw.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string t = tok.Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(t) && !list.Contains(t)) list.Add(t);
+            }
+            _cachedExcludeTokens = list.ToArray();
+            return _cachedExcludeTokens;
+        }
+
+        internal static bool IsInvalidOrExcludedExternalMount(WeaponMount mount)
+        {
+            if (mount == null || GetField<bool>(mount, "disabled")) return true;
+            // Strict validity gate: prevents UIPlus 0.4.1 DisplayInfo NRE on info==null utility mounts (UH60L_DOORMEN, ROPES, DIRCM, CFA44_ExtraBattery)!
+            if (mount.prefab == null || mount.info == null || string.IsNullOrEmpty(mount.info.weaponName)) return true;
+            if (GetField<bool>(mount, "isEventContent") || GetField<bool>(mount, "dontAutomaticallyAddToEncyclopedia")) return true;
+            if (mount.missileBay || mount.turret || mount.Cargo || mount.Troops
+                || mount.tailHook || mount.slingloadHook || mount.radar || mount.countermeasure || mount.GunAmmo)
+                return true;
+
+            string keyRaw = mount.jsonKey ?? "";
+            if (string.IsNullOrEmpty(keyRaw)) return true;
+            if (_quarantinedMountKeys.Contains(keyRaw)) return true;
+
+            string key = keyRaw.ToLowerInvariant();
+            string nm  = (mount.mountName ?? "").ToLowerInvariant();
+            string pn  = (mount.prefab.name ?? "").ToLowerInvariant();
+            string wn  = (mount.info.weaponName ?? "").ToLowerInvariant();
+
+            var exTokens = GetExcludeTokens();
+            for (int i = 0; i < exTokens.Length; i++)
+            {
+                string ex = exTokens[i];
+                if (key.Contains(ex) || nm.Contains(ex) || pn.Contains(ex) || wn.Contains(ex))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsKnownWeaponPackKey(string keyLow)
+        {
+            return keyLow.StartsWith("ewp_", StringComparison.Ordinal)
+                || keyLow.StartsWith("aryx_", StringComparison.Ordinal)
+                || keyLow.Contains("weaponpack");
+        }
+
+        private static void ProbeAndQuarantineBlockingMounts(WeaponManager wm, Dictionary<int, List<WeaponMount>> newlyAddedBySet)
+        {
+            if (wm == null || wm.hardpointSets == null) return;
+            try
+            {
+                var emptyLo = new NuclearOption.SavedMission.Loadout();
+                if (emptyLo.mounts != null)
+                {
+                    emptyLo.mounts.Clear();
+                    for (int i = 0; i < wm.hardpointSets.Length; i++)
+                        emptyLo.mounts.Add(new NuclearOption.SavedMission.Loadout.Mount());
+                }
+
+                _probingHardpointBlocks = true;
+                try
+                {
+                    for (int si = 1; si <= 6 && si < wm.hardpointSets.Length; si++)
+                    {
+                        var hs = wm.hardpointSets[si];
+                        if (hs == null || hs.weaponOptions == null) continue;
+                        if (hs.precludingHardpointSets != null && hs.precludingHardpointSets.Count > 0)
+                            hs.precludingHardpointSets.Clear();
+
+                        if (!hs.BlockedByOtherHardpoint(emptyLo)) continue;
+
+                        Log?.LogWarning($"[J16WeaponPacks] External BlockedByOtherHardpoint postfix blocked J-16 Set {si} ('{hs.name}') on empty loadout! Isolating culprit mount(s)...");
+
+                        // Build candidate list (newly added mounts first, then any remaining non-vanilla mounts)
+                        var candidates = new List<WeaponMount>();
+                        if (newlyAddedBySet != null && newlyAddedBySet.TryGetValue(si, out var addedList))
+                            candidates.AddRange(addedList);
+                        foreach (var opt in hs.weaponOptions)
+                        {
+                            if (opt == null || IsStockVanillaMountKey((opt.jsonKey ?? "").ToLowerInvariant())) continue;
+                            if (!candidates.Contains(opt)) candidates.Add(opt);
+                        }
+
+                        // Fast binary-search quarantine: finds exact offending mount(s) in O(log N) calls even with 400+ options!
+                        var culprits = new List<WeaponMount>();
+                        int safetyIters = 0;
+                        while (hs.BlockedByOtherHardpoint(emptyLo) && candidates.Count > 0 && safetyIters++ < 12)
+                        {
+                            // Temporarily remove all remaining candidates; if still blocked, blockage isn't caused by candidates
+                            var savedOpts = new List<WeaponMount>(hs.weaponOptions);
+                            foreach (var c in candidates) hs.weaponOptions.Remove(c);
+                            if (hs.BlockedByOtherHardpoint(emptyLo))
+                            {
+                                hs.weaponOptions.Clear();
+                                hs.weaponOptions.AddRange(savedOpts);
+                                break;
+                            }
+
+                            // Binary search within candidates to pinpoint one culprit
+                            int lo = 0, hi = candidates.Count - 1;
+                            while (lo < hi)
+                            {
+                                int mid = (lo + hi) / 2;
+                                // Keep baseline + candidates[lo..mid]
+                                hs.weaponOptions.Clear();
+                                hs.weaponOptions.AddRange(savedOpts);
+                                for (int k = 0; k < candidates.Count; k++)
+                                    if (k < lo || k > mid) hs.weaponOptions.Remove(candidates[k]);
+
+                                if (hs.BlockedByOtherHardpoint(emptyLo))
+                                    hi = mid;
+                                else
+                                    lo = mid + 1;
+                            }
+
+                            var bad = candidates[lo];
+                            culprits.Add(bad);
+                            candidates.RemoveAt(lo);
+                            // Restore savedOpts minus all confirmed culprits
+                            hs.weaponOptions.Clear();
+                            hs.weaponOptions.AddRange(savedOpts);
+                            foreach (var b in culprits) hs.weaponOptions.Remove(b);
+                        }
+
+                        foreach (var bad in culprits)
+                        {
+                            if (bad == null) continue;
+                            string bk = bad.jsonKey ?? bad.name ?? "(unknown)";
+                            if (!string.IsNullOrEmpty(bad.jsonKey)) _quarantinedMountKeys.Add(bad.jsonKey);
+                            // Strip culprit from ALL J-16 Sets 1-6 immediately!
+                            for (int sj = 1; sj <= 6 && sj < wm.hardpointSets.Length; sj++)
+                                wm.hardpointSets[sj]?.weaponOptions?.RemoveAll(x => x == bad);
+                            Log?.LogWarning($"[J16WeaponPacks] Auto-quarantined blocking mount '{bk}' (mountName='{bad.mountName}', prefab='{bad.prefab?.name}') from J-16 Sets 1-6!");
+                        }
+                    }
+                }
+                finally
+                {
+                    _probingHardpointBlocks = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                _probingHardpointBlocks = false;
+                Log?.LogWarning("[J16WeaponPacks] Empty-loadout block probe skipped: " + ex.Message);
+            }
+        }
+
         private static void EnsureThirdPartyWeaponPackMounts(Encyclopedia enc, GameObject prefab)
         {
             if (enc == null || enc.weaponMounts == null || prefab == null) return;
@@ -1014,23 +1224,36 @@ namespace J16Compat035
                 if (hsInit.dimensions.sqrMagnitude < 0.01f) hsInit.dimensions = stationDims[si];
             }
 
-            // 1. Collect & deduplicate ALL valid external 3rd-party mounts by (canonicalWeaponName, ammo)
-            //    Separate best map for Wingtip (prefers Wingtip rails!) vs Standard Underwing/Fuselage pylons.
+            string regMode = ExternalWeaponMode != null ? (ExternalWeaponMode.Value ?? "AllValidExternal").Trim() : "AllValidExternal";
+            if (string.Equals(regMode, "Off", StringComparison.OrdinalIgnoreCase))
+            {
+                _lastWeaponPackEncCount = enc.weaponMounts.Count;
+                return;
+            }
+            bool knownPacksOnly = string.Equals(regMode, "KnownWeaponPacksOnly", StringComparison.OrdinalIgnoreCase);
+
+            // 1. Collect & deduplicate ALL valid external 3rd-party weapon mounts by (canonicalWeaponName, ammo)
+            //    Strictly skips info==null utility mounts (UH60L/CFA44), foreign aircraft pods (Centurion), stealth bays, etc.!
             var bestGeneral = new Dictionary<string, (WeaponMount m, int score)>(StringComparer.OrdinalIgnoreCase);
             var bestWingtip = new Dictionary<string, (WeaponMount m, int score)>(StringComparer.OrdinalIgnoreCase);
+            int skippedInvalid = 0;
 
             foreach (var mount in enc.weaponMounts)
             {
-                if (mount == null || GetField<bool>(mount, "disabled")) continue;
-                if (mount.missileBay || mount.turret || mount.Cargo || mount.Troops
-                    || mount.tailHook || mount.slingloadHook || mount.radar || mount.countermeasure || mount.GunAmmo)
-                    continue;
-
+                if (mount == null) continue;
                 string keyRaw = mount.jsonKey ?? "";
                 string key    = keyRaw.ToLowerInvariant();
-                string nm     = (mount.mountName ?? "").ToLowerInvariant();
-                string wn     = (mount.info != null ? (mount.info.weaponName ?? mount.info.shortName ?? "") : "").ToLowerInvariant();
                 if (string.IsNullOrEmpty(key) || IsStockVanillaMountKey(key)) continue;
+
+                if (IsInvalidOrExcludedExternalMount(mount))
+                {
+                    skippedInvalid++;
+                    continue;
+                }
+                if (knownPacksOnly && !IsKnownWeaponPackKey(key)) continue;
+
+                string nm = (mount.mountName ?? "").ToLowerInvariant();
+                string wn = (mount.info.weaponName ?? mount.info.shortName ?? "").ToLowerInvariant();
 
                 // Strictly block internal stealth bays, 0-rail side bays, bomber rotary x4/x6/x8 bays, guns/hooks/cargo
                 if (key.Contains("_bay") || key.Contains("baymount") || key.Contains("bay_")
@@ -1074,6 +1297,13 @@ namespace J16Compat035
             //    1=Centerline Tunnel (2800kg), 2=Under-Intake (1800kg), 3=Inner Wing Heavy (3500kg),
             //    4=Mid Wing Multirole (1900kg), 5=Outer Wing AAM/Light (900kg), 6=Wingtip Rails (420kg)
             int addedTotal = 0;
+            var newlyAddedBySet = new Dictionary<int, List<WeaponMount>>();
+            void TrackAdded(int sIdx, WeaponMount m)
+            {
+                if (!newlyAddedBySet.TryGetValue(sIdx, out var l)) { l = new List<WeaponMount>(); newlyAddedBySet[sIdx] = l; }
+                l.Add(m);
+            }
+
             var generalOrdered = new List<WeaponMount>();
             foreach (var kv in bestGeneral) generalOrdered.Add(kv.Value.m);
             generalOrdered.Sort((a, b) => string.Compare(a.mountName ?? a.jsonKey, b.mountName ?? b.jsonKey, StringComparison.OrdinalIgnoreCase));
@@ -1117,6 +1347,7 @@ namespace J16Compat035
                     if (!hs.weaponOptions.Contains(mount))
                     {
                         hs.weaponOptions.Add(mount);
+                        TrackAdded(sIdx, mount);
                         addedTotal++;
                     }
                 }
@@ -1134,14 +1365,72 @@ namespace J16Compat035
                     if (mount.mass <= hsTip.massLimit && !hsTip.weaponOptions.Contains(mount))
                     {
                         hsTip.weaponOptions.Add(mount);
+                        TrackAdded(6, mount);
                         addedTotal++;
                     }
                 }
             }
 
+            // 4. Empty-loadout self-check: detect & auto-quarantine any external mount whose mod postfix blocks J-16 sets!
+            ProbeAndQuarantineBlockingMounts(wm, newlyAddedBySet);
+
             _lastWeaponPackEncCount = enc.weaponMounts.Count;
-            if (addedTotal > 0)
-                Log.LogInfo($"[J16WeaponPacks] Auto-registered {addedTotal} deduplicated external weapon slots across Sets 1-6 (ErogeWeaponPack 0.3.6.1 / Aryx full external open; {bestGeneral.Count} unique external mounts, {bestWingtip.Count} wingtip WVR mounts).");
+            if (addedTotal > 0 || skippedInvalid > 0)
+                Log.LogInfo($"[J16WeaponPacks] Auto-registered {addedTotal} deduplicated external weapon slots across Sets 1-6 (mode={regMode}; {bestGeneral.Count} unique external, {bestWingtip.Count} wingtip WVR, skipped {skippedInvalid} invalid/excluded/utility mounts, quarantined={_quarantinedMountKeys.Count}).");
+        }
+
+        internal static List<UnitPart> CollectAllUnitParts(Aircraft ac)
+        {
+            var result = new List<UnitPart>(36);
+            if (ac == null) return result;
+            var seen = new HashSet<UnitPart>();
+            void Add(UnitPart up)
+            {
+                if (up != null && seen.Add(up)) result.Add(up);
+            }
+            if (ac.cockpit != null) Add(ac.cockpit);
+            if (ac.partLookup != null)
+            {
+                for (int i = 0; i < ac.partLookup.Count; i++) Add(ac.partLookup[i]);
+            }
+            foreach (var up in ac.GetComponentsInChildren<UnitPart>(true)) Add(up);
+            return result;
+        }
+
+        internal static T FindComponentOnAircraft<T>(Aircraft ac) where T : Component
+        {
+            if (ac == null) return null;
+            var direct = ac.GetComponentInChildren<T>(true);
+            if (direct != null) return direct;
+            if (ac.cockpit != null)
+            {
+                var c = ac.cockpit.GetComponentInChildren<T>(true);
+                if (c != null) return c;
+            }
+            if (ac.partLookup != null)
+            {
+                for (int i = 0; i < ac.partLookup.Count; i++)
+                {
+                    var up = ac.partLookup[i];
+                    if (up == null) continue;
+                    var c = up.GetComponentInChildren<T>(true);
+                    if (c != null) return c;
+                }
+            }
+            return null;
+        }
+
+        internal static List<T> FindComponentsOnAircraft<T>(Aircraft ac) where T : Component
+        {
+            var result = new List<T>();
+            if (ac == null) return result;
+            var seen = new HashSet<T>();
+            foreach (var c in ac.GetComponentsInChildren<T>(true))
+                if (c != null && seen.Add(c)) result.Add(c);
+            foreach (var up in CollectAllUnitParts(ac))
+                foreach (var c in up.GetComponentsInChildren<T>(true))
+                    if (c != null && seen.Add(c)) result.Add(c);
+            return result;
         }
 
         internal static T GetField<T>(object obj, string name)
@@ -1326,14 +1615,15 @@ namespace J16Compat035
                 catch { }
             }
 
-            // J-16 Hardpoint Freedom Guard (v15.2):
-            //   Defeats any external overhaul/weapon-pack mod that injects precludingHardpointSets or SymmetryWithPrev
-            //   onto J-16's 8 independent stations (prevents Mid Wing locking as '-' or Outer Wing clearing Sets 1-4!).
+            // J-16 Hardpoint Freedom Guard (v15.3):
+            //   Defeats BOTH external precludingHardpointSets injection AND external BlockedByOtherHardpoint Postfixes
+            //   (such as MRB-100 Centurion 0.4.1) on J-16's 8 independent stations!
             [HarmonyPatch(typeof(HardpointSet), nameof(HardpointSet.BlockedByOtherHardpoint))]
             [HarmonyPrefix]
             [HarmonyPriority(Priority.First)]
             private static bool OnHardpointSetBlockedPrefix(HardpointSet __instance, ref bool __result)
             {
+                if (_probingHardpointBlocks) return true;
                 if (__instance != null && _j16HardpointSets.Contains(__instance))
                 {
                     if (__instance.precludingHardpointSets != null && __instance.precludingHardpointSets.Count > 0)
@@ -1346,6 +1636,20 @@ namespace J16Compat035
                     return false;
                 }
                 return true;
+            }
+
+            [HarmonyPatch(typeof(HardpointSet), nameof(HardpointSet.BlockedByOtherHardpoint))]
+            [HarmonyPostfix]
+            [HarmonyPriority(Priority.Last)]
+            private static void OnHardpointSetBlockedPostfix(HardpointSet __instance, ref bool __result)
+            {
+                if (_probingHardpointBlocks || !__result) return;
+                if (__instance != null && _j16HardpointSets.Contains(__instance))
+                {
+                    if (_loggedPreclusionBlocks.Add($"postfix_blocked:{__instance.name}"))
+                        Log?.LogWarning($"[J16HardpointGuard] Overrode external BlockedByOtherHardpoint postfix on J-16 '{__instance.name}' -> forced unblocked!");
+                    __result = false;
+                }
             }
 
             [HarmonyPatch(typeof(LoadoutSelector), "ShowHardpoints")]
@@ -1540,10 +1844,71 @@ namespace J16Compat035
                 return true;
             }
 
-            // True Vanilla 1:1 KR-67 Structural Break Limits (NO 2.2x/260k concrete welding -> shatters cleanly on hits & crashes!)
-            //   - Core fuselage/engine/root: 1.0x / >= 185k (rock-solid at +12.8G combat pulls, shatters cleanly on crash/SAM!)
-            //   - Inner wings/nose/tails:    1.0x / >= 125k (matches vanilla KR-67 150k tier)
-            //   - Outer wings/tips/surfaces: 1.0x / >= 45k  (matches vanilla KR-67 30k-45k tier -> shears off crisply!)
+            private static bool IsCockpitPart(UnitPart up)
+                => up != null && string.Equals(up.gameObject.name, "cockpit", StringComparison.OrdinalIgnoreCase);
+
+            private static float GetPartJointStrengthFloor(string partNameLow, bool armoredCockpit)
+            {
+                // Note: AeroPart.CreateJoints & AeroPart.ApplyDamage multiply PartJoint.breakForce/Torque by 10f for PhysX N!
+                if (armoredCockpit && partNameLow == "cockpit") return 900000f; // 9.0 MN armored survival cell weld!
+                if (partNameLow.Contains("fuselage") || partNameLow.Contains("cockpit") || partNameLow.Contains("gearbay")
+                    || partNameLow.Contains("engine") || partNameLow.Contains("wingroot"))
+                    return 480000f; // 4.8 MN core titanium carry-through (18G+ proof!)
+                if (partNameLow.Contains("wing1") || partNameLow.Contains("tail") || partNameLow.Contains("elevator")
+                    || partNameLow.Contains("intake") || partNameLow.Contains("nozzle") || partNameLow.Contains("nose"))
+                    return 340000f; // 3.4 MN inner wings, tails & stabilators (18G+ proof!)
+                return 240000f;     // 2.4 MN outer wings, tips & control surfaces (15G-18G proof, still shears cleanly on hits/crash!)
+            }
+
+            // Reinforced Heavy Titanium Flanker Airframe (v15.3):
+            //   1. Scales PartJoint.breakForce/Torque BEFORE CreateJoints so BOTH CreateJoints AND AeroPart.ApplyDamage
+            //      inherit 18G-proof intact strength (15G+ violent pulls NEVER snap wings mid-air!), while missile hits &
+            //      ground crashes still drive hitPoints -> 0 and shatter wings/tails/engines crisply!
+            //   2. Armors the 'cockpit' survival cell so pilots NEVER lose their cockpit tub/seats and fall sitting on thin air!
+            [HarmonyPatch(typeof(AeroPart), "CreateJoints")]
+            [HarmonyPrefix]
+            private static void OnAeroPartCreateJointsPrefix(AeroPart __instance)
+            {
+                try
+                {
+                    if (__instance == null) return;
+                    var ac = __instance.parentUnit as Aircraft;
+                    if (!IsJ16(ac)) return;
+                    if (!_reinforcedAeroParts.Add(__instance)) return;
+
+                    bool armoredCkp = IndestructibleCockpit != null && IndestructibleCockpit.Value;
+                    float mult = AirframeStrengthMultiplier != null
+                        ? Mathf.Clamp(AirframeStrengthMultiplier.Value, 1.0f, 6.0f)
+                        : 2.8f;
+                    string pn = __instance.gameObject.name.ToLowerInvariant();
+                    float pjFloor = GetPartJointStrengthFloor(pn, armoredCkp);
+
+                    if (armoredCkp && pn == "cockpit")
+                    {
+                        SetField(__instance, "structuralThreshold", -9999f);
+                        SetField(__instance, "integrityThreshold", -1000000f);
+                        SetField(__instance, "disintegrateObjects", new GameObject[0]);
+                    }
+
+                    var pjs = GetField<PartJoint[]>(__instance, "joints");
+                    if (pjs != null)
+                    {
+                        for (int i = 0; i < pjs.Length; i++)
+                        {
+                            var pj = pjs[i];
+                            if (pj == null) continue;
+                            float effFloor = pjFloor;
+                            if (armoredCkp && pj.connectedPart != null && IsCockpitPart(pj.connectedPart))
+                                effFloor = Mathf.Max(effFloor, 650000f);
+                            pj.breakForce  = Mathf.Max(pj.breakForce  * mult, effFloor);
+                            pj.breakTorque = Mathf.Max(pj.breakTorque * mult, effFloor);
+                            pj.solverIterations = Mathf.Clamp(Mathf.Max(pj.solverIterations, 14), 12, 16);
+                        }
+                    }
+                }
+                catch { }
+            }
+
             [HarmonyPatch(typeof(AeroPart), "CreateJoints")]
             [HarmonyPostfix]
             private static void OnAeroPartCreateJoints(AeroPart __instance)
@@ -1555,32 +1920,83 @@ namespace J16Compat035
                     if (!IsJ16(ac)) return;
                     if (__instance.rb != null) __instance.rb.solverIterations = 16;
 
+                    bool armoredCkp = IndestructibleCockpit != null && IndestructibleCockpit.Value;
                     string pn = __instance.gameObject.name.ToLowerInvariant();
-                    float floor = 125000f;
-                    if (pn.Contains("wingtip") || pn.Contains("wing2") || pn.Contains("flap")
-                        || pn.Contains("aileron") || pn.Contains("elevator") || pn.Contains("_fl") || pn.Contains("_fr"))
-                    {
-                        floor = 45000f;
-                    }
-                    else if (pn.Contains("fuselage") || pn.Contains("cockpit") || pn.Contains("gearbay")
-                        || pn.Contains("engine") || pn.Contains("wingroot") || pn.Contains("intake"))
-                    {
-                        floor = 185000f;
-                    }
+                    float physFloor = GetPartJointStrengthFloor(pn, armoredCkp) * 10f;
 
                     foreach (var j in __instance.GetComponents<Joint>())
                     {
                         if (j == null) continue;
                         if (!float.IsInfinity(j.breakForce))
-                            j.breakForce = Mathf.Max(j.breakForce, floor);
+                            j.breakForce = Mathf.Max(j.breakForce, physFloor);
                         if (!float.IsInfinity(j.breakTorque))
-                            j.breakTorque = Mathf.Max(j.breakTorque, floor);
+                            j.breakTorque = Mathf.Max(j.breakTorque, physFloor);
                     }
                 }
                 catch { }
             }
 
-            // Scheme A: Sync vanilla UnitPart.SpawnFragments() disintegration -> hides vaporized J16 visual meshes (zero ghost shell!)
+            // Armored Cockpit Survival Cell: block BOTH UnitPart.SpawnFragments AND AeroPart.SpawnFragments on 'cockpit'
+            // (AeroPart.SpawnFragments zeroes joint breakForce/breakTorque AFTER calling base.SpawnFragments!)
+            [HarmonyPatch(typeof(UnitPart), nameof(UnitPart.SpawnFragments))]
+            [HarmonyPrefix]
+            private static bool OnUnitPartSpawnFragmentsPrefix(UnitPart __instance)
+            {
+                try
+                {
+                    if (IndestructibleCockpit == null || !IndestructibleCockpit.Value || __instance == null) return true;
+                    var ac = __instance.parentUnit as Aircraft;
+                    if (!IsJ16(ac) || !IsCockpitPart(__instance)) return true;
+                    SetField(__instance, "fragmented", false);
+                    return false;
+                }
+                catch { return true; }
+            }
+
+            [HarmonyPatch(typeof(AeroPart), nameof(AeroPart.SpawnFragments))]
+            [HarmonyPrefix]
+            private static bool OnAeroPartSpawnFragmentsPrefix(AeroPart __instance)
+            {
+                try
+                {
+                    if (IndestructibleCockpit == null || !IndestructibleCockpit.Value || __instance == null) return true;
+                    var ac = __instance.parentUnit as Aircraft;
+                    if (!IsJ16(ac) || !IsCockpitPart(__instance)) return true;
+                    SetField(__instance, "fragmented", false);
+                    return false;
+                }
+                catch { return true; }
+            }
+
+            // Armored Cockpit Survival Cell: record true combat hits (for glass shatter & avionics BSOD) while keeping cockpit HP >= 42!
+            [HarmonyPatch(typeof(UnitPart), nameof(UnitPart.ApplyDamage))]
+            [HarmonyPostfix]
+            private static void OnUnitPartApplyDamagePostfix(UnitPart __instance, float netPierceDamage, float netBlastDamage, float netFireDamage, float netImpactDamage)
+            {
+                try
+                {
+                    if (__instance == null) return;
+                    var ac = __instance.parentUnit as Aircraft;
+                    if (!IsJ16(ac)) return;
+                    float totalDmg = Mathf.Max(0f, netPierceDamage) + Mathf.Max(0f, netBlastDamage)
+                                   + Mathf.Max(0f, netFireDamage) + Mathf.Max(0f, netImpactDamage);
+                    var sync = ac.GetComponent<J16DamageModelSync>();
+                    if (sync != null && totalDmg > 0.05f)
+                        sync.NotifyPartHit(__instance.gameObject.name, totalDmg);
+
+                    if (IndestructibleCockpit != null && IndestructibleCockpit.Value && IsCockpitPart(__instance))
+                    {
+                        if (__instance.hitPoints < 42f) __instance.hitPoints = 42f;
+                        SetField(__instance, "structuralThreshold", -9999f);
+                        SetField(__instance, "integrityThreshold", -1000000f);
+                        SetField(__instance, "fragmented", false);
+                        if (sync != null) sync.ForceClampCockpitMaterial(__instance.hitPoints);
+                    }
+                }
+                catch { }
+            }
+
+            // Scheme A: Sync vanilla UnitPart.SpawnFragments() disintegration -> hides vaporized J16 visual meshes (NEVER cockpit!)
             [HarmonyPatch(typeof(UnitPart), nameof(UnitPart.SpawnFragments))]
             [HarmonyPostfix]
             private static void OnUnitPartSpawnFragments(UnitPart __instance)
@@ -1590,8 +2006,24 @@ namespace J16Compat035
                     if (__instance == null) return;
                     var ac = __instance.parentUnit as Aircraft;
                     if (!IsJ16(ac)) return;
+                    if (IndestructibleCockpit != null && IndestructibleCockpit.Value && IsCockpitPart(__instance)) return;
                     var sync = ac.GetComponent<J16DamageModelSync>();
                     if (sync != null) sync.OnPartDisintegrated(__instance.gameObject.name);
+                }
+                catch { }
+            }
+
+            // Hide vanilla Multirole1 PhysicalLoadingScreen ('[VeryLongAndVeryCoolAppName' placeholder bar):
+            // J-16 runs its own custom AVIC MFD boot sequence instead of vanilla TacScreen BootHandler,
+            // so otherwise PhysicalLoadingScreen stays frozen on the top of the 0.35.4 3D Physical HUD on runway spawn!
+            [HarmonyPatch(typeof(NuclearOption.PhysicalHUD.PhysicalLoadingScreen), nameof(NuclearOption.PhysicalHUD.PhysicalLoadingScreen.Initialize))]
+            [HarmonyPostfix]
+            private static void OnPhysicalLoadingScreenInitialize(NuclearOption.PhysicalHUD.PhysicalLoadingScreen __instance, Aircraft aircraft)
+            {
+                try
+                {
+                    if (__instance != null && IsJ16(aircraft))
+                        __instance.gameObject.SetActive(false);
                 }
                 catch { }
             }
@@ -2294,12 +2726,44 @@ namespace J16Compat035
     {
         private Aircraft _ac;
         private Transform _visualRoot;
+        private UnitPart _cockpitPart;
+        private Canopy _canopyComp;
+        private Transform _canopyHingePivot;
+        private bool _cockpitVisualsOnPart;
+        private Vector3 _cockpitBaseLocalPos;
+        private Quaternion _cockpitBaseLocalRot;
+        private bool _hasCockpitBasePose;
+
+        private sealed class CachedChildOffset
+        {
+            public Transform Tr;
+            public Vector3 LocalPos;
+            public Quaternion LocalRot;
+            public Vector3 LocalScale;
+            public bool IsCanopyPivot;
+        }
+        private readonly List<CachedChildOffset> _cockpitOffsets = new List<CachedChildOffset>();
+        private readonly Dictionary<string, List<CachedChildOffset>> _partOffsets = new Dictionary<string, List<CachedChildOffset>>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<Renderer> _cockpitProtectedRenderers = new List<Renderer>();
         private readonly Dictionary<string, UnitPart> _partByName = new Dictionary<string, UnitPart>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<Transform>> _visualsByPart = new Dictionary<string, List<Transform>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<MeshRenderer>> _extRenderersByPart = new Dictionary<string, List<MeshRenderer>>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _detachedParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _disintegratedParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool _visualMapBuilt;
+        private bool _matsIsolated;
         private float _nextPollTime;
+
+        // Shared real-time airframe damage telemetry (consumed by Avionics BSOD & Shattered Glass VFX!)
+        public float VirtualCockpitIntegrity { get; private set; } = 100f;
+        public int DestroyedPartCount { get; private set; }
+        public float MinCoreHitPoints { get; private set; } = 100f;
+        public bool BothEnginesLost { get; private set; }
+        public float LastHitTime { get; private set; } = -99f;
+        public string LastHitPartName { get; private set; } = "";
+
+        private bool IsCockpitProtected
+            => J16Compat035Plugin.IndestructibleCockpit == null || J16Compat035Plugin.IndestructibleCockpit.Value;
 
         // Exact 34-part KR-67 visual ownership map (intact locked under J16_Visual -> reparented to native UnitPart RB on break!)
         private static readonly (string visName, string partName)[] VisualToPartMap =
@@ -2389,7 +2853,8 @@ namespace J16Compat035
 
         private static readonly Dictionary<string, string[]> DetachCascade = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            ["fuselage_F"] = new[] { "cockpit", "wingRoot_L", "wingRoot_R" },
+            // Keep 'cockpit' OUT of fuselage_F cascade so breaking forward fuselage NEVER forcefully blasts the cockpit away!
+            ["fuselage_F"] = new[] { "wingRoot_L", "wingRoot_R" },
             ["cockpit"]    = new[] { "nose" },
             ["fuselage_R"] = new[] { "engine_L", "engine_R" },
             ["engine_L"]   = new[] { "tail_L", "nozzle_L" },
@@ -2404,49 +2869,79 @@ namespace J16Compat035
             ["wing2_R"]    = new[] { "wingtip_R", "aileron_R", "wing2_FR" },
         };
 
-        private void Awake() => _ac = GetComponent<Aircraft>();
+        private void Awake()
+        {
+            _ac = GetComponent<Aircraft>();
+            // CRITICAL: Index all 34 UnitParts & cache exact 0.000mm visual offsets RIGHT IN AWAKE
+            // BEFORE Aircraft.SetComplexPhysics() -> AeroPart.CreateRB() unparents all 33 AeroParts to Datum.origin!
+            InitializeAllPartsAndOffsets(logSummary: false);
+        }
 
         private void Start()
         {
             if (_ac == null) return;
-            foreach (var t in GetComponentsInChildren<Transform>(true))
-                if (t.name == "J16_Visual") { _visualRoot = t; break; }
+            InitializeAllPartsAndOffsets(logSummary: true);
 
             // 1. CRITICAL: Isolate per-renderer AircraftSkin material instances IMMEDIATELY in Start()!
             //    Works on parked/AI targets too — single 12.7mm hit scorches ONLY the hit part!
-            foreach (var mr in GetComponentsInChildren<MeshRenderer>(true))
+            if (!_matsIsolated)
             {
-                if (mr == null || mr.gameObject.name == "J16_DamageMatHolder") continue;
-                var sm = mr.sharedMaterials;
-                if (sm == null) continue;
-                bool hasExt = false;
-                for (int i = 0; i < sm.Length; i++)
-                    if (sm[i] != null && sm[i].name.StartsWith("Mat_J16_Exterior", StringComparison.OrdinalIgnoreCase))
-                    { hasExt = true; break; }
-                if (!hasExt) continue;
-                var instMats = mr.materials; // Creates per-renderer instances!
-                for (int i = 0; i < instMats.Length; i++)
+                _matsIsolated = true;
+                var isolatedMr = new HashSet<MeshRenderer>();
+                void IsolateRenderers(Transform rootTr)
                 {
-                    if (instMats[i] != null && instMats[i].HasProperty("_HitPoints"))
-                        instMats[i].SetFloat("_HitPoints", 100f);
+                    if (rootTr == null) return;
+                    foreach (var mr in rootTr.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        if (mr == null || !isolatedMr.Add(mr) || mr.gameObject.name == "J16_DamageMatHolder") continue;
+                        var sm = mr.sharedMaterials;
+                        if (sm == null) continue;
+                        bool hasExt = false;
+                        for (int i = 0; i < sm.Length; i++)
+                            if (sm[i] != null && sm[i].name.StartsWith("Mat_J16_Exterior", StringComparison.OrdinalIgnoreCase))
+                            { hasExt = true; break; }
+                        if (!hasExt) continue;
+                        var instMats = mr.materials; // Creates per-renderer instances!
+                        for (int i = 0; i < instMats.Length; i++)
+                        {
+                            if (instMats[i] != null && instMats[i].HasProperty("_HitPoints"))
+                                instMats[i].SetFloat("_HitPoints", 100f);
+                        }
+                    }
                 }
+                IsolateRenderers(transform);
+                foreach (var kv in _partByName)
+                    if (kv.Value != null) IsolateRenderers(kv.Value.transform);
+            }
+        }
+
+        private void InitializeAllPartsAndOffsets(bool logSummary)
+        {
+            if (_ac == null) return;
+            if (_visualRoot == null)
+            {
+                foreach (var t in GetComponentsInChildren<Transform>(true))
+                    if (t.name == "J16_Visual") { _visualRoot = t; break; }
             }
 
-            // 2. Index native KR-67 UnitParts & subscribe to ALL 3 break signals!
-            foreach (var up in GetComponentsInChildren<UnitPart>(true))
+            // Index ALL 34 native KR-67 UnitParts from BOTH hierarchy AND ac.partLookup / ac.cockpit
+            // (AeroPart.CreateRB unparents child AeroParts to Datum.origin right after Awake!)
+            foreach (var up in J16Compat035Plugin.CollectAllUnitParts(_ac))
             {
                 if (up == null) continue;
                 string pn = up.gameObject.name;
-                if (!_partByName.ContainsKey(pn)) _partByName[pn] = up;
+                if (_partByName.ContainsKey(pn)) continue;
+                _partByName[pn] = up;
                 string captured = pn;
                 try { up.onApplyDamage += (_) => CheckPartHealth(captured); } catch { }
                 try { up.onJointBroken += (_) => ReparentVisualsToPart(captured); } catch { }
                 try { up.OnDetach      += (_) => ReparentVisualsToPart(captured); } catch { }
+                IndexExteriorRenderers(pn, up.transform);
             }
 
-            // 3. Map J16_Visual child transforms to their owning UnitPart
-            if (_visualRoot != null)
+            if (!_visualMapBuilt && _visualRoot != null)
             {
+                _visualMapBuilt = true;
                 var byName = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
                 foreach (var t in _visualRoot.GetComponentsInChildren<Transform>(true))
                     if (!byName.ContainsKey(t.name)) byName[t.name] = t;
@@ -2466,9 +2961,101 @@ namespace J16Compat035
                     IndexExteriorRenderers(_ac.gameObject.name, keelTr);
             }
 
-            // Also include wing/fuselage conformal pylons parented directly on UnitParts!
-            foreach (var kv in _partByName)
-                if (kv.Value != null) IndexExteriorRenderers(kv.Key, kv.Value.transform);
+            // CRITICAL: J16_CockpitViewPoint sits on Aircraft root (outside J16_Visual!) -> explicitly register it
+            // under "cockpit" so when the aircraft is destroyed and cockpit visuals bolt onto _cockpitPart,
+            // the 1st-person camera stays 0.000mm inside the armored cockpit looking at the BSOD screens & shattered glass!
+            if (_ac.cockpitViewPoint != null)
+            {
+                if (!_visualsByPart.TryGetValue("cockpit", out var ckpVList))
+                {
+                    ckpVList = new List<Transform>();
+                    _visualsByPart["cockpit"] = ckpVList;
+                }
+                if (!ckpVList.Contains(_ac.cockpitViewPoint))
+                    ckpVList.Add(_ac.cockpitViewPoint);
+            }
+
+            // Cache exact 0.000mm intact visual offsets relative to EVERY owning UnitPart!
+            foreach (var kv in _visualsByPart)
+            {
+                if (_partOffsets.ContainsKey(kv.Key)) continue;
+                if (!_partByName.TryGetValue(kv.Key, out var up) || up == null) continue;
+                var offList = new List<CachedChildOffset>(kv.Value.Count);
+                for (int i = 0; i < kv.Value.Count; i++)
+                {
+                    var vt = kv.Value[i];
+                    if (vt == null) continue;
+                    bool isCan = string.Equals(vt.name, "J16_Canopy_Hinge_Pivot", StringComparison.OrdinalIgnoreCase);
+                    if (isCan) _canopyHingePivot = vt;
+                    offList.Add(new CachedChildOffset
+                    {
+                        Tr = vt,
+                        LocalPos   = up.transform.InverseTransformPoint(vt.position),
+                        LocalRot   = Quaternion.Inverse(up.transform.rotation) * vt.rotation,
+                        LocalScale = vt.localScale,
+                        IsCanopyPivot = isCan
+                    });
+                }
+                _partOffsets[kv.Key] = offList;
+            }
+
+            if (_canopyComp == null)
+                _canopyComp = J16Compat035Plugin.FindComponentOnAircraft<Canopy>(_ac);
+
+            if (_cockpitPart == null)
+            {
+                if (!_partByName.TryGetValue("cockpit", out _cockpitPart) || _cockpitPart == null)
+                    _cockpitPart = _ac.cockpit;
+            }
+
+            if (_cockpitPart != null && !_hasCockpitBasePose)
+            {
+                _cockpitBaseLocalPos = transform.InverseTransformPoint(_cockpitPart.transform.position);
+                _cockpitBaseLocalRot = Quaternion.Inverse(transform.rotation) * _cockpitPart.transform.rotation;
+                _hasCockpitBasePose  = true;
+
+                if (_partOffsets.TryGetValue("cockpit", out var ckpOffs))
+                {
+                    _cockpitOffsets.Clear();
+                    _cockpitOffsets.AddRange(ckpOffs);
+                }
+                if (_visualsByPart.TryGetValue("cockpit", out var ckpList))
+                {
+                    for (int i = 0; i < ckpList.Count; i++)
+                    {
+                        var vt = ckpList[i];
+                        if (vt == null) continue;
+                        string vn = vt.name;
+                        if (vn == "J16_CockpitPod" || vn == "J16_Cockpit_Interior" || vn == "seat_01" || vn == "seat_02"
+                            || vn.StartsWith("Cockpit_", StringComparison.OrdinalIgnoreCase))
+                        {
+                            foreach (var r in vt.GetComponentsInChildren<Renderer>(true))
+                                if (r != null && !_cockpitProtectedRenderers.Contains(r))
+                                    _cockpitProtectedRenderers.Add(r);
+                        }
+                    }
+                }
+            }
+
+            if (logSummary)
+                J16Compat035Plugin.Log?.LogInfo($"[J16DamageSync] Indexed {_partByName.Count} UnitParts (cockpit={_cockpitPart != null}, canopy={_canopyComp != null}, mappedParts={_partOffsets.Count}, ckpVisuals={_cockpitOffsets.Count}, protectedRends={_cockpitProtectedRenderers.Count}).");
+        }
+
+        public void ForceClampCockpitMaterial(float hp)
+        {
+            SyncPartDamageMaterials("cockpit", Mathf.Max(hp, 52f));
+        }
+
+        public void NotifyPartHit(string partName, float totalDamage)
+        {
+            if (totalDamage <= 0.05f) return;
+            LastHitTime = Time.time;
+            LastHitPartName = partName ?? "";
+            if (string.Equals(partName, "cockpit", StringComparison.OrdinalIgnoreCase))
+                VirtualCockpitIntegrity = Mathf.Clamp(VirtualCockpitIntegrity - totalDamage * 1.15f, 0f, 100f);
+            else if (string.Equals(partName, "nose", StringComparison.OrdinalIgnoreCase)
+                  || string.Equals(partName, "fuselage_F", StringComparison.OrdinalIgnoreCase))
+                VirtualCockpitIntegrity = Mathf.Clamp(VirtualCockpitIntegrity - totalDamage * 0.35f, 0f, 100f);
         }
 
         private void IndexExteriorRenderers(string partName, Transform rootTr)
@@ -2498,7 +3085,9 @@ namespace J16Compat035
         private void SyncPartDamageMaterials(string partName, float hp)
         {
             if (!_extRenderersByPart.TryGetValue(partName, out var rList) || rList == null) return;
-            float clampedHp = Mathf.Clamp(hp, 0f, 100f);
+            // Clamp armored cockpit exterior _HitPoints >= 52 so AircraftSkin shows authentic battle scorch without punching alpha holes!
+            float minHp = (IsCockpitProtected && string.Equals(partName, "cockpit", StringComparison.OrdinalIgnoreCase)) ? 52f : 0f;
+            float clampedHp = Mathf.Clamp(hp, minHp, 100f);
             for (int i = 0; i < rList.Count; i++)
             {
                 var mr = rList[i];
@@ -2516,26 +3105,30 @@ namespace J16Compat035
 
         public void OnPartDisintegrated(string partName)
         {
-            if (!_disintegratedParts.Add(partName)) return;
-            // FIRST snap physical FixedJoints on this part & its downstream children so adjacent sections fly free instead of freezing in formation!
-            ForceBreakPartJoints(partName, applyImpulse: true);
-            if (_visualsByPart.TryGetValue(partName, out var list))
+            // NEVER vaporize or hide the armored cockpit survival cell / seats / displays!
+            if (IsCockpitProtected && string.Equals(partName, "cockpit", StringComparison.OrdinalIgnoreCase))
             {
-                for (int i = 0; i < list.Count; i++)
-                {
-                    var vt = list[i];
-                    if (vt == null) continue;
-                    foreach (var r in vt.GetComponentsInChildren<Renderer>(true))
-                        if (r != null) r.enabled = false;
-                }
+                AttachCockpitVisualsExact();
+                return;
             }
+            if (!_disintegratedParts.Add(partName)) return;
+            // NOTE: In Nuclear Option 0.35.4, AeroPart.Break() calls UnitPart.SpawnFragments() whenever a part
+            // detaches or breaks — vanilla keeps the scorched/tattered wreckage VISIBLE as tumbling debris!
+            // So snap joints & attach visuals onto the tumbling UnitPart RB WITHOUT turning renderers invisible!
+            ForceBreakPartJoints(partName, applyImpulse: true);
         }
 
         private void CheckPartHealth(string partName)
         {
             if (_partByName.TryGetValue(partName, out var up) && up != null)
             {
+                bool isProtCkp = IsCockpitProtected && string.Equals(partName, "cockpit", StringComparison.OrdinalIgnoreCase);
                 SyncPartDamageMaterials(partName, up.hitPoints);
+                if (isProtCkp)
+                {
+                    if (up.IsDetached()) AttachCockpitVisualsExact();
+                    return;
+                }
                 if (up.hitPoints <= 0f)
                     ForceBreakPartJoints(partName, applyImpulse: true);
                 else if (up.IsDetached())
@@ -2543,25 +3136,159 @@ namespace J16Compat035
             }
         }
 
+        private void AttachCockpitVisualsExact()
+        {
+            if (_cockpitVisualsOnPart || _cockpitPart == null) return;
+            _cockpitVisualsOnPart = true;
+            _detachedParts.Add("cockpit");
+            bool canopyJettisoned = _canopyComp != null && J16Compat035Plugin.GetField<bool>(_canopyComp, "firing");
+
+            for (int i = 0; i < _cockpitOffsets.Count; i++)
+            {
+                var co = _cockpitOffsets[i];
+                if (co == null || co.Tr == null) continue;
+                if (co.IsCanopyPivot && canopyJettisoned) continue;
+                // Preserve exact 0.000mm calibrated offset on cockpit UnitPart so pilots & 1st-person camera NEVER drift out of the cockpit!
+                co.Tr.SetParent(_cockpitPart.transform, false);
+                co.Tr.localPosition = co.LocalPos;
+                co.Tr.localRotation = co.LocalRot;
+                co.Tr.localScale    = co.LocalScale;
+                if (!co.Tr.gameObject.activeSelf) co.Tr.gameObject.SetActive(true);
+            }
+            // Also move the blue-screen cockpit bounce light onto _cockpitPart if created after Awake!
+            var bounceTr = transform.Find("J16_CockpitBounceLight");
+            if (bounceTr != null)
+            {
+                bounceTr.SetParent(_cockpitPart.transform, false);
+                bounceTr.localPosition = new Vector3(0f, 0.45f, 0.78f);
+                bounceTr.localRotation = Quaternion.identity;
+            }
+            for (int i = 0; i < _cockpitProtectedRenderers.Count; i++)
+            {
+                var r = _cockpitProtectedRenderers[i];
+                if (r != null) r.enabled = true;
+            }
+            SyncPartDamageMaterials("cockpit", Mathf.Max(_cockpitPart.hitPoints, 52f));
+        }
+
+        private bool _allVisualsAttachedOnDeath;
+
+        private void AttachAllRemainingVisualsToParts()
+        {
+            if (_allVisualsAttachedOnDeath) return;
+            _allVisualsAttachedOnDeath = true;
+            AttachCockpitVisualsExact();
+            foreach (var kv in _partOffsets)
+            {
+                if (string.Equals(kv.Key, "cockpit", StringComparison.OrdinalIgnoreCase)) continue;
+                if (_detachedParts.Contains(kv.Key)) continue;
+                if (!_partByName.TryGetValue(kv.Key, out var up) || up == null) continue;
+                _detachedParts.Add(kv.Key);
+                var offList = kv.Value;
+                for (int i = 0; i < offList.Count; i++)
+                {
+                    var co = offList[i];
+                    if (co == null || co.Tr == null) continue;
+                    co.Tr.SetParent(up.transform, false);
+                    co.Tr.localPosition = co.LocalPos;
+                    co.Tr.localRotation = co.LocalRot;
+                    co.Tr.localScale    = co.LocalScale;
+                }
+            }
+        }
+
+        private void EnsureCockpitSurvivalCellIntact()
+        {
+            if (!IsCockpitProtected) return;
+            if (_cockpitPart == null) InitializeAllPartsAndOffsets(logSummary: false);
+            if (_cockpitPart == null) return;
+
+            if (_ac != null && _ac.disabled && !_allVisualsAttachedOnDeath)
+                AttachAllRemainingVisualsToParts();
+
+            if (!_cockpitVisualsOnPart)
+            {
+                bool shouldAttach = (_ac != null && _ac.disabled) || _cockpitPart.IsDetached();
+                if (!shouldAttach && _hasCockpitBasePose)
+                {
+                    Vector3 curLocPos = transform.InverseTransformPoint(_cockpitPart.transform.position);
+                    Quaternion curLocRot = Quaternion.Inverse(transform.rotation) * _cockpitPart.transform.rotation;
+                    if ((curLocPos - _cockpitBaseLocalPos).sqrMagnitude > 0.0025f
+                        || Quaternion.Angle(curLocRot, _cockpitBaseLocalRot) > 2.5f)
+                        shouldAttach = true;
+                }
+                if (shouldAttach)
+                    AttachCockpitVisualsExact();
+            }
+
+            if (_cockpitVisualsOnPart || (_ac != null && _ac.disabled))
+            {
+                for (int i = 0; i < _cockpitProtectedRenderers.Count; i++)
+                {
+                    var r = _cockpitProtectedRenderers[i];
+                    if (r != null && !r.enabled) r.enabled = true;
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            EnsureCockpitSurvivalCellIntact();
+        }
+
         private void Update()
         {
             if (Time.time < _nextPollTime) return;
             _nextPollTime = Time.time + 0.15f;
             bool deadCrash = (_ac != null && _ac.disabled);
+
+            int destroyed = 0;
+            float minCore = 100f;
+            bool engLLost = false, engRLost = false;
+
             foreach (var kv in _partByName)
             {
-                if (_detachedParts.Contains(kv.Key)) continue;
                 var up = kv.Value;
                 if (up == null) continue;
+                string pn = kv.Key;
+                bool isProtCkp = IsCockpitProtected && string.Equals(pn, "cockpit", StringComparison.OrdinalIgnoreCase);
+
+                if (pn == "fuselage_F" || pn == "fuselage_R" || pn == "nose"
+                    || pn == "engine_L" || pn == "engine_R" || pn == "wing1_L" || pn == "wing1_R")
+                {
+                    float effHp = up.IsDetached() ? 0f : up.hitPoints;
+                    if (effHp < minCore) minCore = effHp;
+                }
+                if (pn == "engine_L" && (up.hitPoints <= 10f || up.IsDetached() || _detachedParts.Contains(pn))) engLLost = true;
+                if (pn == "engine_R" && (up.hitPoints <= 10f || up.IsDetached() || _detachedParts.Contains(pn))) engRLost = true;
+
+                if (!isProtCkp && (up.hitPoints <= 0f || up.IsDetached() || _detachedParts.Contains(pn) || _disintegratedParts.Contains(pn)))
+                    destroyed++;
+
+                if (_detachedParts.Contains(pn)) continue;
+                if (isProtCkp)
+                {
+                    if (up.IsDetached()) AttachCockpitVisualsExact();
+                    continue;
+                }
                 if (up.hitPoints <= 0f || (deadCrash && up.hitPoints < 35f))
-                    ForceBreakPartJoints(kv.Key, applyImpulse: true);
+                    ForceBreakPartJoints(pn, applyImpulse: true);
                 else if (up.IsDetached())
-                    ReparentVisualsToPart(kv.Key);
+                    ReparentVisualsToPart(pn);
             }
+
+            DestroyedPartCount = destroyed;
+            MinCoreHitPoints   = minCore;
+            BothEnginesLost    = engLLost && engRLost;
         }
 
         private void ForceBreakPartJoints(string partName, bool applyImpulse)
         {
+            if (IsCockpitProtected && string.Equals(partName, "cockpit", StringComparison.OrdinalIgnoreCase))
+            {
+                AttachCockpitVisualsExact();
+                return;
+            }
             bool firstBreak = _detachedParts.Add(partName);
             if (_partByName.TryGetValue(partName, out var up) && up != null)
             {
@@ -2578,8 +3305,22 @@ namespace J16Compat035
                     }
                 }
 
-                // 2. Reparent J-16 visual chunks onto native UnitPart Rigidbody for real tumbling & bouncing!
-                if (_visualsByPart.TryGetValue(partName, out var list))
+                // 2. Reparent J-16 visual chunks onto native UnitPart Rigidbody at exact cached 0.000mm offsets!
+                if (_partOffsets.TryGetValue(partName, out var offList))
+                {
+                    for (int i = 0; i < offList.Count; i++)
+                    {
+                        var co = offList[i];
+                        if (co != null && co.Tr != null)
+                        {
+                            co.Tr.SetParent(up.transform, false);
+                            co.Tr.localPosition = co.LocalPos;
+                            co.Tr.localRotation = co.LocalRot;
+                            co.Tr.localScale    = co.LocalScale;
+                        }
+                    }
+                }
+                else if (_visualsByPart.TryGetValue(partName, out var list))
                 {
                     for (int i = 0; i < list.Count; i++)
                     {
@@ -2611,10 +3352,29 @@ namespace J16Compat035
 
         private void ReparentVisualsToPart(string partName)
         {
+            if (IsCockpitProtected && string.Equals(partName, "cockpit", StringComparison.OrdinalIgnoreCase))
+            {
+                AttachCockpitVisualsExact();
+                return;
+            }
             if (!_detachedParts.Add(partName)) return;
             if (_partByName.TryGetValue(partName, out var up) && up != null)
             {
-                if (_visualsByPart.TryGetValue(partName, out var list))
+                if (_partOffsets.TryGetValue(partName, out var offList))
+                {
+                    for (int i = 0; i < offList.Count; i++)
+                    {
+                        var co = offList[i];
+                        if (co != null && co.Tr != null)
+                        {
+                            co.Tr.SetParent(up.transform, false);
+                            co.Tr.localPosition = co.LocalPos;
+                            co.Tr.localRotation = co.LocalRot;
+                            co.Tr.localScale    = co.LocalScale;
+                        }
+                    }
+                }
+                else if (_visualsByPart.TryGetValue(partName, out var list))
                 {
                     for (int i = 0; i < list.Count; i++)
                     {
@@ -2914,7 +3674,7 @@ namespace J16Compat035
             if (_lowerF != null) _lowerFBase = _lowerF.localPosition;
             if (_lowerL != null) _lowerLBase = _lowerL.localPosition;
             if (_lowerR != null) _lowerRBase = _lowerR.localPosition;
-            foreach (var lg in GetComponentsInChildren<LandingGear>(true))
+            foreach (var lg in J16Compat035Plugin.FindComponentsOnAircraft<LandingGear>(_ac))
             {
                 if (lg == null) continue;
                 bool isF = J16Compat035Plugin.GetField<bool>(lg, "steering") || lg.gameObject.name.IndexOf("_F", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -2945,7 +3705,7 @@ namespace J16Compat035
             _airbrakeAct    = Find("J16_AirbrakeActuator_Hinge") ?? Find("J16_AirbrakeActuator");
             _airbrakePiston = Find("J16_AirbrakePiston");
             _airbrakePin    = Find("J16_Airbrake_Pin");
-            _airbrakes      = GetComponentsInChildren<Airbrake>(true);
+            _airbrakes      = J16Compat035Plugin.FindComponentsOnAircraft<Airbrake>(_ac).ToArray();
             if (_airbrake != null && _airbrakeAct != null && _airbrakeAct.parent != null)
             {
                 if (_airbrakePin == null)
@@ -3871,7 +4631,7 @@ namespace J16Compat035
 
         private void Start()
         {
-            _canopy = GetComponentInChildren<Canopy>(true);
+            _canopy = J16Compat035Plugin.FindComponentOnAircraft<Canopy>(_ac);
             Transform canMesh = null;
             foreach (var tr in GetComponentsInChildren<Transform>(true))
             {
@@ -4010,48 +4770,309 @@ namespace J16Compat035
     }
 
     // =========================================================================
-    // 11. J-16 ADAPTIVE PURPLE/VIOLET ITO STEALTH CANOPY FILM CONTROLLER
-    //     - Exterior / Chase View (Day): vivid iridescent PLAAF violet stealth tint + crisp sunlit specular sheen!
-    //     - Exterior (Night): subtle dark violet, zero specular orbs (100% night-safe)!
-    //     - 1st-Person Cockpit (Day/Night): ultra-clear subtle violet veil (0.068 day -> 0.030 night, zero whiteout/bloom)!
+    // 11. J-16 ADAPTIVE PURPLE/VIOLET ITO STEALTH CANOPY FILM + 3-TIER SHATTERED GLASS (v15.3)
+    //     - Intact (Tier 0): exact crystal-clear PLAAF violet stealth tint (100% night-safe, zero whiteout/orbs!)
+    //     - Battle-Damaged / Destroyed (Tiers 1..3): procedural 1024x1024 spiderweb bullet/shrapnel shatter maps
+    //       + matching tangent-space normal maps across J16_Canopy bubble, J16_CockpitPod windshield & HUD glass!
     // =========================================================================
     public class J16CanopyFilmController : MonoBehaviour
     {
+        private sealed class GlassBinding
+        {
+            public Material Mat;
+            public Vector2 TileScale;
+            public bool IsHud;
+            public bool IsBubbleCanopy;
+        }
+
+        private static readonly Texture2D[] _shatterAlbedo = new Texture2D[4]; // indices 1..3
+        private static readonly Texture2D[] _shatterNormal = new Texture2D[4]; // indices 1..3
+        private static readonly Texture2D[] _hudShatterAlbedo = new Texture2D[4];
+
         private Aircraft _ac;
-        private readonly List<Material> _canopyGlassMats = new List<Material>();
+        private Canopy _canopy;
+        private J16DamageModelSync _dmgSync;
+        private readonly List<GlassBinding> _bindings = new List<GlassBinding>();
+        private int _appliedTier = -1;
+        private int _frozenCanopyTier = -1;
         private float _nextUpdateTime;
 
         private void Awake() => _ac = GetComponent<Aircraft>();
 
         private void Start()
         {
+            _canopy  = J16Compat035Plugin.FindComponentOnAircraft<Canopy>(_ac);
+            _dmgSync = GetComponent<J16DamageModelSync>();
             var seen = new HashSet<Material>();
+
             foreach (var mr in GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (mr == null || mr.sharedMaterials == null) continue;
-                bool hasCanopyGlass = false;
+                bool hasGlass = false;
                 foreach (var sm in mr.sharedMaterials)
-                    if (sm != null && sm.name.StartsWith("Mat_J16_CanopyGlass", StringComparison.OrdinalIgnoreCase))
-                    { hasCanopyGlass = true; break; }
-                if (!hasCanopyGlass) continue;
-                var instMats = mr.materials; // Per-aircraft isolated glass instance!
+                {
+                    if (sm != null && (sm.name.StartsWith("Mat_J16_CanopyGlass", StringComparison.OrdinalIgnoreCase)
+                                    || sm.name.StartsWith("Mat_J16_HUDGlass", StringComparison.OrdinalIgnoreCase)))
+                    { hasGlass = true; break; }
+                }
+                if (!hasGlass) continue;
+
+                string objName = mr.gameObject.name;
+                bool isBubble = string.Equals(objName, "J16_Canopy", StringComparison.OrdinalIgnoreCase);
+                bool isPod    = string.Equals(objName, "J16_CockpitPod", StringComparison.OrdinalIgnoreCase);
+
+                var instMats = mr.materials; // Per-aircraft isolated glass instances!
                 foreach (var m in instMats)
                 {
-                    if (m != null && m.name.StartsWith("Mat_J16_CanopyGlass", StringComparison.OrdinalIgnoreCase) && seen.Add(m))
-                        _canopyGlassMats.Add(m);
+                    if (m == null || !seen.Add(m)) continue;
+                    bool isCan = m.name.StartsWith("Mat_J16_CanopyGlass", StringComparison.OrdinalIgnoreCase);
+                    bool isHud = m.name.StartsWith("Mat_J16_HUDGlass", StringComparison.OrdinalIgnoreCase);
+                    if (!isCan && !isHud) continue;
+
+                    // UV span calibration from Blender: J16_Canopy U~0.36 -> 2.6x, Windshield U~0.65 -> 1.45x, HUD U~0.92 -> 1.0x
+                    Vector2 tile = isHud ? Vector2.one : (isBubble ? new Vector2(2.6f, 2.6f) : (isPod ? new Vector2(1.45f, 1.45f) : new Vector2(1.8f, 1.8f)));
+                    _bindings.Add(new GlassBinding { Mat = m, TileScale = tile, IsHud = isHud, IsBubbleCanopy = isBubble });
                 }
             }
-            ApplyFilm();
+            ApplyFilmAndShatter();
         }
 
         private void LateUpdate()
         {
-            if (_canopyGlassMats.Count == 0 || Time.time < _nextUpdateTime) return;
+            if (_bindings.Count == 0 || Time.time < _nextUpdateTime) return;
             _nextUpdateTime = Time.time + 0.10f;
-            ApplyFilm();
+            ApplyFilmAndShatter();
         }
 
-        private void ApplyFilm()
+        private int ComputeShatterTier()
+        {
+            if (_ac == null) return 0;
+            if (_dmgSync == null) _dmgSync = GetComponent<J16DamageModelSync>();
+            float virtCkp = _dmgSync != null ? _dmgSync.VirtualCockpitIntegrity : 100f;
+            int destroyed = _dmgSync != null ? _dmgSync.DestroyedPartCount : 0;
+            float minCore = _dmgSync != null ? _dmgSync.MinCoreHitPoints : 100f;
+            float nativeGlass = 0f;
+            try { if (_canopy != null) nativeGlass = _canopy.GlassDamage; } catch { }
+
+            if (_ac.disabled || virtCkp <= 32f || destroyed >= 3 || nativeGlass >= 0.72f) return 3;
+            if (virtCkp <= 62f || destroyed >= 2 || minCore <= 28f || nativeGlass >= 0.42f) return 2;
+            if (virtCkp <= 88f || destroyed >= 1 || minCore <= 64f || nativeGlass >= 0.14f) return 1;
+            return 0;
+        }
+
+        private static void EnsureShatterTextures(int tier)
+        {
+            if (tier < 1 || tier > 3 || _shatterAlbedo[tier] != null) return;
+            const int sz = 1024;
+            float[] crackField = new float[sz * sz];
+            float[] frostField = new float[sz * sz];
+
+            void StampPixel(int x, int y, float cVal, float fVal)
+            {
+                int wx = ((x % sz) + sz) % sz;
+                int wy = ((y % sz) + sz) % sz;
+                int idx = wy * sz + wx;
+                if (cVal > crackField[idx]) crackField[idx] = cVal;
+                if (fVal > frostField[idx]) frostField[idx] = fVal;
+            }
+
+            void DrawCrackSegment(float x0, float y0, float x1, float y1, float halfW, float coreStr, float frostStr)
+            {
+                float dx = x1 - x0, dy = y1 - y0;
+                float len = Mathf.Sqrt(dx * dx + dy * dy);
+                int steps = Mathf.Max(2, Mathf.CeilToInt(len * 1.4f));
+                int rad = Mathf.CeilToInt(halfW + 3.0f);
+                for (int s = 0; s <= steps; s++)
+                {
+                    float t = s / (float)steps;
+                    float px = x0 + dx * t;
+                    float py = y0 + dy * t;
+                    int ix0 = Mathf.RoundToInt(px), iy0 = Mathf.RoundToInt(py);
+                    for (int oy = -rad; oy <= rad; oy++)
+                    for (int ox = -rad; ox <= rad; ox++)
+                    {
+                        float d = Mathf.Sqrt((ix0 + ox - px) * (ix0 + ox - px) + (iy0 + oy - py) * (iy0 + oy - py));
+                        if (d > halfW + 2.8f) continue;
+                        float c = Mathf.Clamp01(1f - d / Mathf.Max(0.45f, halfW)) * coreStr;
+                        float f = Mathf.Clamp01(1f - d / (halfW + 2.6f)) * frostStr;
+                        StampPixel(ix0 + ox, iy0 + oy, c, f);
+                    }
+                }
+            }
+
+            var rng = new System.Random(16153 * tier + 7919);
+            float NextRange(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+
+            // Impact centers calibrated so Tier 1 has 1 dramatic bullseye, Tier 2 has 2 intersecting webs, Tier 3 has 4 dense webs!
+            (float ux, float uy, float radius, int rays, int rings)[] impacts = tier == 1
+                ? new[] { (0.52f, 0.56f, 0.34f, 14, 4) }
+                : tier == 2
+                ? new[] { (0.36f, 0.58f, 0.36f, 16, 5), (0.72f, 0.38f, 0.32f, 13, 4) }
+                : new[] { (0.30f, 0.62f, 0.42f, 19, 6), (0.72f, 0.44f, 0.40f, 17, 6), (0.48f, 0.24f, 0.34f, 15, 5), (0.84f, 0.80f, 0.30f, 13, 4) };
+
+            foreach (var imp in impacts)
+            {
+                float cx = imp.ux * sz;
+                float cy = imp.uy * sz;
+                float maxR = imp.radius * sz;
+
+                // 1. Pulverized central impact bullseye + irregular chipped ring
+                int bullR = tier == 1 ? 10 : (tier == 2 ? 13 : 16);
+                for (int oy = -bullR * 2; oy <= bullR * 2; oy++)
+                for (int ox = -bullR * 2; ox <= bullR * 2; ox++)
+                {
+                    float d = Mathf.Sqrt(ox * ox + oy * oy);
+                    if (d <= bullR * 0.55f) StampPixel((int)cx + ox, (int)cy + oy, 1.0f, 0.92f);
+                    else if (d <= bullR * 1.65f)
+                    {
+                        float k = 1f - (d - bullR * 0.55f) / (bullR * 1.10f);
+                        StampPixel((int)cx + ox, (int)cy + oy, k * 0.65f, k * 0.55f);
+                    }
+                }
+
+                // 2. Primary jagged radial fracture rays (stored for concentric spiderweb ring bridges!)
+                var rayAngles = new float[imp.rays];
+                var rayMaxLen = new float[imp.rays];
+                var rayPts    = new Vector2[imp.rays, 7];
+                for (int r = 0; r < imp.rays; r++)
+                {
+                    float baseAng = (r / (float)imp.rays) * Mathf.PI * 2f + NextRange(-0.14f, 0.14f);
+                    rayAngles[r] = baseAng;
+                    rayMaxLen[r] = maxR * NextRange(0.58f, 1.18f);
+                    float ang = baseAng;
+                    float px = cx, py = cy;
+                    rayPts[r, 0] = new Vector2(px, py);
+                    for (int seg = 1; seg <= 6; seg++)
+                    {
+                        float stepLen = (rayMaxLen[r] / 6f) * NextRange(0.80f, 1.20f);
+                        ang += NextRange(-0.15f, 0.15f);
+                        float nx = px + Mathf.Cos(ang) * stepLen;
+                        float ny = py + Mathf.Sin(ang) * stepLen;
+                        float w = Mathf.Lerp(tier >= 3 ? 2.1f : 1.7f, 0.72f, seg / 6f);
+                        float str = Mathf.Lerp(1.0f, 0.68f, seg / 6f);
+                        DrawCrackSegment(px, py, nx, ny, w, str, 0.48f);
+                        px = nx; py = ny;
+                        rayPts[r, seg] = new Vector2(px, py);
+
+                        // Secondary forked splinter branches on segments 2..5
+                        if (seg >= 2 && seg <= 5 && rng.NextDouble() < (tier >= 3 ? 0.65 : 0.42))
+                        {
+                            float bAng = ang + (rng.NextDouble() < 0.5 ? 1f : -1f) * NextRange(0.28f, 0.65f);
+                            float bLen = stepLen * NextRange(0.75f, 1.55f);
+                            float bx1 = px + Mathf.Cos(bAng) * bLen * 0.55f;
+                            float by1 = py + Mathf.Sin(bAng) * bLen * 0.55f;
+                            float bx2 = bx1 + Mathf.Cos(bAng + NextRange(-0.25f, 0.25f)) * bLen * 0.55f;
+                            float by2 = by1 + Mathf.Sin(bAng + NextRange(-0.25f, 0.25f)) * bLen * 0.55f;
+                            DrawCrackSegment(px, py, bx1, by1, 1.05f, 0.82f, 0.34f);
+                            DrawCrackSegment(bx1, by1, bx2, by2, 0.72f, 0.58f, 0.22f);
+                        }
+                    }
+                }
+
+                // 3. Concentric spiderweb cobweb arcs bridging adjacent radial cracks!
+                for (int ring = 1; ring <= imp.rings; ring++)
+                {
+                    int segIdx = Mathf.Clamp(ring, 1, 5);
+                    for (int r = 0; r < imp.rays; r++)
+                    {
+                        if (ring > 2 && rng.NextDouble() > (tier >= 3 ? 0.88 : 0.72)) continue;
+                        int rNext = (r + 1) % imp.rays;
+                        Vector2 pA = Vector2.Lerp(rayPts[r, segIdx - 1], rayPts[r, segIdx], NextRange(0.35f, 0.85f));
+                        Vector2 pB = Vector2.Lerp(rayPts[rNext, segIdx - 1], rayPts[rNext, segIdx], NextRange(0.35f, 0.85f));
+                        float w = Mathf.Lerp(1.35f, 0.75f, ring / (float)imp.rings);
+                        DrawCrackSegment(pA.x, pA.y, pB.x, pB.y, w, 0.84f, 0.36f);
+                    }
+                }
+            }
+
+            // Build Albedo+Alpha texture for Canopy/Windshield (violet base + crystal silver-white fractures) AND HUD Glass!
+            var albCan = new Texture2D(sz, sz, TextureFormat.RGBA32, true)
+            {
+                name = $"Tex_J16_GlassShatter_T{tier}",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 8
+            };
+            var albHud = new Texture2D(sz, sz, TextureFormat.RGBA32, true)
+            {
+                name = $"Tex_J16_HudShatter_T{tier}",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 8
+            };
+            var nrmTex = new Texture2D(sz, sz, TextureFormat.RGBA32, true, true)
+            {
+                name = $"Tex_J16_GlassShatterNrm_T{tier}",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pxCan = new Color32[sz * sz];
+            var pxHud = new Color32[sz * sz];
+            var pxNrm = new Color32[sz * sz];
+
+            // Intact glass base tint baked into RGB & low alpha; cracks reach ~0.97 alpha & crystal white-silver!
+            float intactCanA = 0.20f;
+            float intactHudA = 0.055f;
+
+            for (int y = 0; y < sz; y++)
+            {
+                int ym = (y - 1 + sz) % sz;
+                int yp = (y + 1) % sz;
+                for (int x = 0; x < sz; x++)
+                {
+                    int idx = y * sz + x;
+                    float c = crackField[idx];
+                    float f = frostField[idx];
+                    float m = Mathf.Clamp01(Mathf.Max(c, f * 0.72f));
+
+                    // Canopy/Windshield pixel
+                    float rC = Mathf.Lerp(0.32f, 0.96f, Mathf.Pow(m, 0.65f));
+                    float gC = Mathf.Lerp(0.11f, 0.97f, Mathf.Pow(m, 0.65f));
+                    float bC = Mathf.Lerp(0.48f, 1.00f, Mathf.Pow(m, 0.65f));
+                    float aC = Mathf.Clamp01(intactCanA + c * 0.78f + f * 0.26f);
+                    pxCan[idx] = new Color32(
+                        (byte)Mathf.RoundToInt(rC * 255f),
+                        (byte)Mathf.RoundToInt(gC * 255f),
+                        (byte)Mathf.RoundToInt(bC * 255f),
+                        (byte)Mathf.RoundToInt(aC * 255f));
+
+                    // HUD combiner pixel (cool emerald-quartz tint + crisp spiderweb hairline cracks)
+                    float rH = Mathf.Lerp(0.06f, 0.92f, Mathf.Pow(m, 0.65f));
+                    float gH = Mathf.Lerp(0.14f, 0.98f, Mathf.Pow(m, 0.65f));
+                    float bH = Mathf.Lerp(0.18f, 0.96f, Mathf.Pow(m, 0.65f));
+                    float aH = Mathf.Clamp01(intactHudA + c * 0.74f + f * 0.18f);
+                    pxHud[idx] = new Color32(
+                        (byte)Mathf.RoundToInt(rH * 255f),
+                        (byte)Mathf.RoundToInt(gH * 255f),
+                        (byte)Mathf.RoundToInt(bH * 255f),
+                        (byte)Mathf.RoundToInt(aH * 255f));
+
+                    // Tangent-space normal from crack heightfield gradient (gives razor-sharp fracture edge highlights in sunlight!)
+                    int xm = (x - 1 + sz) % sz;
+                    int xp = (x + 1) % sz;
+                    float hL = crackField[y * sz + xm] + frostField[y * sz + xm] * 0.35f;
+                    float hR = crackField[y * sz + xp] + frostField[y * sz + xp] * 0.35f;
+                    float hD = crackField[ym * sz + x] + frostField[ym * sz + x] * 0.35f;
+                    float hU = crackField[yp * sz + x] + frostField[yp * sz + x] * 0.35f;
+                    Vector3 n = new Vector3((hL - hR) * 2.4f, (hD - hU) * 2.4f, 1.0f).normalized;
+                    pxNrm[idx] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.x * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.y * 0.5f + 0.5f) * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt((n.z * 0.5f + 0.5f) * 255f), 0, 255),
+                        255);
+                }
+            }
+
+            albCan.SetPixels32(pxCan); albCan.Apply(true, true);
+            albHud.SetPixels32(pxHud); albHud.Apply(true, true);
+            nrmTex.SetPixels32(pxNrm); nrmTex.Apply(true, true);
+            _shatterAlbedo[tier]    = albCan;
+            _hudShatterAlbedo[tier] = albHud;
+            _shatterNormal[tier]    = nrmTex;
+        }
+
+        private void ApplyFilmAndShatter()
         {
             try
             {
@@ -4061,38 +5082,103 @@ namespace J16Compat035
                                 && (CameraStateManager.cameraMode == CameraMode.cockpit)
                                 && CombatHUD.i != null && CombatHUD.i.aircraft == _ac;
 
-                Color col;
-                float met, smo;
-                bool spec;
-                if (inMyCockpit)
-                {
-                    col  = Color.Lerp(new Color(0.26f, 0.09f, 0.42f, 0.068f), new Color(0.16f, 0.06f, 0.26f, 0.030f), nightT);
-                    met  = 0f;
-                    smo  = 0f;
-                    spec = false;
-                }
-                else
-                {
-                    col  = Color.Lerp(new Color(0.32f, 0.11f, 0.48f, 0.25f), new Color(0.20f, 0.07f, 0.32f, 0.14f), nightT);
-                    met  = Mathf.Lerp(0.24f, 0.0f, nightT);
-                    smo  = Mathf.Lerp(0.85f, 0.0f, nightT);
-                    spec = nightT < 0.55f;
-                }
+                int tier = ComputeShatterTier();
+                bool canopyJettisoned = _canopy != null && J16Compat035Plugin.GetField<bool>(_canopy, "firing");
+                if (canopyJettisoned && _frozenCanopyTier < 0)
+                    _frozenCanopyTier = tier;
 
-                for (int i = 0; i < _canopyGlassMats.Count; i++)
+                if (tier > 0) EnsureShatterTextures(tier);
+                if (_frozenCanopyTier > 0) EnsureShatterTextures(_frozenCanopyTier);
+
+                for (int i = 0; i < _bindings.Count; i++)
                 {
-                    var m = _canopyGlassMats[i];
+                    var b = _bindings[i];
+                    var m = b.Mat;
                     if (m == null) continue;
-                    m.SetColor("_BaseColor", col);
-                    m.SetFloat("_Metallic", met);
-                    m.SetFloat("_Smoothness", smo);
-                    m.SetFloat("_SpecularHighlights", spec ? 1f : 0f);
-                    if (spec) m.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
-                    else      m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+
+                    int effTier = (b.IsBubbleCanopy && _frozenCanopyTier >= 0) ? _frozenCanopyTier : tier;
+                    // HUD glass starts cracking at Tier 2+ so light fuselage scrapes don't clutter HUD symbology
+                    if (b.IsHud) effTier = effTier >= 3 ? 2 : (effTier == 2 ? 1 : 0);
+
+                    if (effTier <= 0)
+                    {
+                        if (m.GetTexture("_BaseMap") != null)
+                        {
+                            m.SetTexture("_BaseMap", null);
+                            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", null);
+                            if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", null);
+                            m.DisableKeyword("_NORMALMAP");
+                        }
+                        if (b.IsHud)
+                        {
+                            m.SetColor("_BaseColor", new Color(0.05f, 0.11f, 0.15f, 0.042f));
+                            m.SetFloat("_Metallic", 0f);
+                            m.SetFloat("_Smoothness", 0f);
+                            m.SetFloat("_SpecularHighlights", 0f);
+                            m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        }
+                        else if (inMyCockpit)
+                        {
+                            m.SetColor("_BaseColor", Color.Lerp(new Color(0.26f, 0.09f, 0.42f, 0.068f), new Color(0.16f, 0.06f, 0.26f, 0.030f), nightT));
+                            m.SetFloat("_Metallic", 0f);
+                            m.SetFloat("_Smoothness", 0f);
+                            m.SetFloat("_SpecularHighlights", 0f);
+                            m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        }
+                        else
+                        {
+                            m.SetColor("_BaseColor", Color.Lerp(new Color(0.32f, 0.11f, 0.48f, 0.25f), new Color(0.20f, 0.07f, 0.32f, 0.14f), nightT));
+                            m.SetFloat("_Metallic", Mathf.Lerp(0.24f, 0.0f, nightT));
+                            m.SetFloat("_Smoothness", Mathf.Lerp(0.85f, 0.0f, nightT));
+                            bool spec = nightT < 0.55f;
+                            m.SetFloat("_SpecularHighlights", spec ? 1f : 0f);
+                            if (spec) m.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                            else      m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        }
+                    }
+                    else
+                    {
+                        var tex = b.IsHud ? _hudShatterAlbedo[effTier] : _shatterAlbedo[effTier];
+                        var nrm = _shatterNormal[effTier];
+                        if (m.GetTexture("_BaseMap") != tex)
+                        {
+                            m.SetTexture("_BaseMap", tex);
+                            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
+                            m.SetTextureScale("_BaseMap", b.TileScale);
+                            if (m.HasProperty("_BumpMap") && nrm != null)
+                            {
+                                m.SetTexture("_BumpMap", nrm);
+                                m.SetTextureScale("_BumpMap", b.TileScale);
+                                m.EnableKeyword("_NORMALMAP");
+                            }
+                        }
+
+                        // Calibrated night-safe RGB + Alpha multiplier: intact glass stays translucent, spiderweb cracks pop razor-sharp!
+                        float lum = Mathf.Lerp(1.00f, 0.38f, nightT);
+                        float alphaMul = b.IsHud
+                            ? (inMyCockpit ? Mathf.Lerp(0.72f, 0.42f, nightT) : Mathf.Lerp(0.88f, 0.50f, nightT))
+                            : (inMyCockpit
+                                ? Mathf.Lerp(effTier == 1 ? 0.52f : (effTier == 2 ? 0.66f : 0.80f), 0.38f, nightT)
+                                : Mathf.Lerp(0.96f, 0.62f, nightT));
+
+                        m.SetColor("_BaseColor", new Color(lum, lum, lum, alphaMul));
+                        if (m.HasProperty("_BumpScale"))
+                            m.SetFloat("_BumpScale", Mathf.Lerp(inMyCockpit ? 0.55f : 0.95f, 0.12f, nightT));
+
+                        bool spec = !b.IsHud && nightT < 0.50f;
+                        m.SetFloat("_Metallic", spec ? (inMyCockpit ? 0.10f : 0.28f) : 0f);
+                        m.SetFloat("_Smoothness", spec ? (inMyCockpit ? 0.62f : 0.86f) : 0f);
+                        m.SetFloat("_SpecularHighlights", spec ? 1f : 0f);
+                        if (spec) m.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                        else      m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                    }
+
                     m.SetFloat("_EnvironmentReflections", 0f);
                     m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
                     m.SetColor("_EmissionColor", Color.black);
                 }
+
+                if (_appliedTier != tier) _appliedTier = tier;
             }
             catch { }
         }
@@ -4113,7 +5199,7 @@ namespace J16Compat035
                         weaponMass += hs.mount.WeaponMount.mass * hs.hardpoints.Count;
             }
             float mul = Mathf.Clamp(1.0f + weaponMass / 12000f, 1.0f, 1.85f);
-            foreach (var lg in ac.GetComponentsInChildren<LandingGear>(true))
+            foreach (var lg in J16Compat035Plugin.FindComponentsOnAircraft<LandingGear>(ac))
             {
                 if (lg == null) continue;
                 if (!_baseSpring.TryGetValue(lg, out float bs))

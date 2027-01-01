@@ -81,7 +81,7 @@ namespace J16Compat035
             if (_ac == null) _ac = GetComponent<Aircraft>();
             if (_ac == null) return;
 
-            foreach (var up in GetComponentsInChildren<UnitPart>(true))
+            foreach (var up in J16Compat035Plugin.CollectAllUnitParts(_ac))
             {
                 if (up != null && up.gameObject.name.Equals("cockpit", StringComparison.OrdinalIgnoreCase))
                 { _cockpitPart = up; break; }
@@ -729,8 +729,9 @@ namespace J16Compat035
             if (airborne && !_ejectPlayed)
             {
                 int brokenParts = 0;
-                foreach (var up in GetComponentsInChildren<UnitPart>(true))
-                    if (up != null && (up.IsDetached() || up.hitPoints <= 0f)) brokenParts++;
+                foreach (var up in J16Compat035Plugin.CollectAllUnitParts(_ac))
+                    if (up != null && !up.gameObject.name.Equals("cockpit", StringComparison.OrdinalIgnoreCase) && (up.IsDetached() || up.hitPoints <= 0f))
+                        brokenParts++;
                 if (brokenParts >= 3)
                 {
                     _ejectPlayed = true;

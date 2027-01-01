@@ -38,8 +38,12 @@ namespace J16Compat035
         private static readonly Color ColSlate   = new Color(0.46f,  0.60f,  0.68f,  1.00f);
         private static readonly Color ColSky     = new Color(0.09f,  0.28f,  0.48f,  1.00f);
         private static readonly Color ColGround  = new Color(0.32f,  0.20f,  0.10f,  1.00f);
+        private static readonly Color ColBsodBg  = new Color(0.018f, 0.165f, 0.580f, 1.00f);
+        private static readonly Color ColBsodHdr = new Color(0.88f,  0.94f,  1.00f,  1.00f);
+        private static readonly Color ColBsodTxt = new Color(0.92f,  0.97f,  1.00f,  1.00f);
 
         private Aircraft _ac;
+        private J16DamageModelSync _dmgSync;
         private TailHook _tailHook;
         private Airbrake[] _airbrakes;
         private GameObject _studioRoot;
@@ -99,6 +103,17 @@ namespace J16Compat035
         private Image _bootBarImgL, _bootBarImgR, _bootBarImgI;
         private TextMeshProUGUI _bootTxtL, _bootTxtR, _bootTxtI;
         private TextMeshProUGUI _bootPctL, _bootPctR, _bootStatusL, _bootStatusR;
+
+        // Military Avionics BSOD Fault Overlays (Left MFD / Right MFD / ISFD + Rear WSO screens!)
+        private bool _bsodActive;
+        private int _bsodRenderedFrames;
+        private float _bsodTimer;
+        private GameObject _bsodGoL, _bsodGoR, _bsodGoI;
+        private TextMeshProUGUI _bsodBodyL, _bsodBodyR, _bsodBodyI;
+        private TextMeshProUGUI _bsodAlertL, _bsodAlertR, _bsodAlertI;
+        private Image _bsodAlertBgL, _bsodAlertBgR, _bsodAlertBgI;
+        private RectTransform _bsodGlitchL, _bsodGlitchR, _bsodGlitchI;
+        private Image _preGlitchBarL, _preGlitchBarR;
 
         private Vector3 _prevVelW;
         private bool _hasPrevVel;
@@ -167,25 +182,32 @@ namespace J16Compat035
 
             LoadBackdropAndSymbols();
 
-            var canvasRt = canvas.GetComponent<RectTransform>();
-            var scaler = canvas.GetComponent<CanvasScaler>();
-            if (scaler != null) scaler.enabled = false;
-
+            // Build an independent WorldSpace Canvas under _studioRoot so vanilla Cockpit_OnAircraftDisable /
+            // TacScreen_OnAircraftDisabled destroying tac.gameObject NEVER destroys our MFD/BSOD canvas or cameras!
             _studioRoot = new GameObject("J16_AvionicsStudio");
             _studioRoot.transform.position = new Vector3(0f, -26000f, 0f);
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvas.worldCamera = null;
+            var ownCanvasGo = new GameObject("J16_AvionicsCanvas", typeof(RectTransform), typeof(Canvas));
+            var ownCanvas = ownCanvasGo.GetComponent<Canvas>();
+            ownCanvas.renderMode = RenderMode.WorldSpace;
+            ownCanvas.worldCamera = null;
+            var canvasRt = ownCanvasGo.GetComponent<RectTransform>();
             canvasRt.SetParent(_studioRoot.transform, false);
             canvasRt.localPosition = Vector3.zero;
             canvasRt.localRotation = Quaternion.identity;
             canvasRt.localScale = Vector3.one * 0.01f;
             canvasRt.sizeDelta = new Vector2(AtlasW, AtlasH);
 
-            for (int i = 0; i < canvasRt.childCount; i++)
+            // Disable vanilla TacScreen canvas UI children (targetCam/landingCam are reparented cleanly into t0 below!)
+            var origCanvasRt = canvas.GetComponent<RectTransform>();
+            if (origCanvasRt != null)
             {
-                var ch = canvasRt.GetChild(i).gameObject;
-                if (ch != _targetCamGo && ch != _landingCamGo) ch.SetActive(false);
+                for (int i = 0; i < origCanvasRt.childCount; i++)
+                {
+                    var ch = origCanvasRt.GetChild(i).gameObject;
+                    if (ch != _targetCamGo && ch != _landingCamGo) ch.SetActive(false);
+                }
             }
+            canvas.enabled = false;
 
             var bgAtlas = CreatePanel(canvasRt, "MilBackdropAtlas", Vector2.zero, new Vector2(AtlasW, AtlasH), Color.white);
             if (_backdropSprite != null) bgAtlas.sprite = _backdropSprite;
@@ -198,6 +220,7 @@ namespace J16Compat035
             BuildLeftMfdBScope(t0, font);
             BuildRightMfdFadecAndSms(t1, font);
             BuildIsfdHorizon(t2, font);
+            BuildBsodOverlays(t0, t1, t2, font);
             BuildBootOverlays(t0, t1, t2, font);
 
             SetLayerRecursive(_studioRoot, StudioLayer);
@@ -309,6 +332,7 @@ namespace J16Compat035
 
             _tailHook  = ac.GetComponentInChildren<TailHook>(true);
             _airbrakes = ac.GetComponentsInChildren<Airbrake>(true);
+            _dmgSync   = ac.GetComponent<J16DamageModelSync>();
             SetupRealRearviewMirrors();
             UpdateBoot(0f);
             // Zero manual Camera.Render() calls: Unity 6 URP RenderGraph schedules enabled cameras cleanly on first cockpit frame!
@@ -701,6 +725,167 @@ namespace J16Compat035
             _isfdGTxt    = CreateTxt(root, "GTxt",    "1.0 G",  font, 27, ColEmerald, PxToUi(910f, 55f),  new Vector2(166f, 44f), TextAlignmentOptions.Center);
         }
 
+        private void BuildBsodOverlays(RectTransform t0, RectTransform t1, RectTransform t2, TMP_FontAsset font)
+        {
+            // Pre-BSOD momentary hit-glitch blue tear bars (flashes briefly on combat impact before fatal BSOD!)
+            _preGlitchBarL = CreatePanel(t0, "PreGlitchL", new Vector2(0f, +40f), new Vector2(TileW, 86f), new Color(0.05f, 0.24f, 0.78f, 0.80f));
+            _preGlitchBarL.enabled = false;
+            _preGlitchBarR = CreatePanel(t1, "PreGlitchR", new Vector2(0f, -60f), new Vector2(TileW, 74f), new Color(0.05f, 0.24f, 0.78f, 0.80f));
+            _preGlitchBarR.enabled = false;
+
+            void MakeMfdBsod(
+                RectTransform parent, string tag, string stopCode, string defaultBody,
+                out GameObject rootGo, out TextMeshProUGUI bodyTxt, out Image alertBg, out TextMeshProUGUI alertTxt, out RectTransform glitchRt)
+            {
+                var bg = CreatePanel(parent, "BsodOverlay_" + tag, Vector2.zero, new Vector2(TileW, TileH), ColBsodBg);
+                rootGo = bg.gameObject;
+                var rt = bg.rectTransform;
+
+                // Crisp inverted military BSOD header banner
+                CreatePanel(rt, "HdrBar", new Vector2(0f, +298f), new Vector2(920f, 44f), ColBsodHdr);
+                CreateTxt(rt, "HdrTxt", $"AVIC J-16 AVIONICS OS  //  CRITICAL KERNEL FAULT  [{tag}]", font, 22, ColBsodBg,
+                    new Vector2(0f, +298f), new Vector2(904f, 38f), TextAlignmentOptions.Center);
+
+                // Sad/Fatal system panic headline + STOP error code
+                CreateTxt(rt, "SadIcon", ":(", font, 72, ColBsodTxt, new Vector2(-416f, +216f), new Vector2(110f, 84f), TextAlignmentOptions.Left);
+                CreateTxt(rt, "PanicHdr", "CRITICAL AIRFRAME / AVIONICS BUS FAILURE DETECTED", font, 24, ColBsodTxt,
+                    new Vector2(+56f, +234f), new Vector2(780f, 34f), TextAlignmentOptions.Left);
+                CreateTxt(rt, "StopCode", stopCode, font, 27, new Color(0.56f, 0.92f, 1.00f, 1f),
+                    new Vector2(+56f, +192f), new Vector2(780f, 38f), TextAlignmentOptions.Left);
+
+                CreatePanel(rt, "Rule1", new Vector2(0f, +154f), new Vector2(920f, 2f), new Color(0.55f, 0.78f, 1.0f, 0.75f));
+
+                // Detailed diagnostic dump body
+                bodyTxt = CreateTxt(rt, "BsodBody", defaultBody, font, 21, ColBsodTxt,
+                    new Vector2(0f, -24f), new Vector2(900f, 324f), TextAlignmentOptions.TopLeft);
+                bodyTxt.textWrappingMode = TextWrappingModes.Normal;
+
+                // Animated horizontal electronic glitch tear bar
+                var gImg = CreatePanel(rt, "GlitchTear", new Vector2(0f, 0f), new Vector2(TileW, 24f), new Color(0.32f, 0.76f, 1.0f, 0.24f));
+                glitchRt = gImg.rectTransform;
+
+                // Bottom pulsing EJECT warning strip
+                alertBg = CreatePanel(rt, "AlertBg", new Vector2(0f, -284f), new Vector2(920f, 64f), new Color(0.84f, 0.12f, 0.12f, 0.95f));
+                alertTxt = CreateTxt(rt, "AlertTxt", "[ ! ]  FATAL DAMAGE — EJECT EJECT EJECT  [ ! ]", font, 27, Color.white,
+                    new Vector2(0f, -284f), new Vector2(900f, 54f), TextAlignmentOptions.Center);
+
+                rootGo.SetActive(false);
+            }
+
+            MakeMfdBsod(t0, "MFD-L", "*** STOP: 0x0000AESA  (KLJ7A_BUS_DEAD)",
+                "MIL-STD-1553B DATA BUS .......... TIMEOUT [FAIL]\n" +
+                "KLJ-7A AESA TRANSCEIVER ......... LINK LOST\n" +
+                "FLCS QUAD-CHANNEL CORE .......... HALTED\n" +
+                "OLS-35 IRST / EOTS POD .......... NO SIGNAL\n" +
+                "MEM DUMP 0x7FF0C160: 0xDEAD1600 0x0000FAIL",
+                out _bsodGoL, out _bsodBodyL, out _bsodAlertBgL, out _bsodAlertL, out _bsodGlitchL);
+
+            MakeMfdBsod(t1, "MFD-R", "*** STOP: 0x0000WS15  (FADEC_HYD_LOSS)",
+                "WS-15 L/R FADEC LINK ............ NO CARRIER\n" +
+                "HYD SYS A / B PRESSURE .......... 0 PSI [LOSS]\n" +
+                "AC GEN 1 / 2 MAIN BUS ........... TRIPPED\n" +
+                "12-STATION SMS STORES ........... OFFLINE\n" +
+                "AIRFRAME INTEGRITY .............. CRITICAL",
+                out _bsodGoR, out _bsodBodyR, out _bsodAlertBgR, out _bsodAlertR, out _bsodGlitchR);
+
+            // Compact high-contrast BSOD for Center ISFD / Rear WSO Center Display
+            var bgI = CreatePanel(t2, "BsodOverlay_ISFD", Vector2.zero, new Vector2(TileW, TileH), ColBsodBg);
+            _bsodGoI = bgI.gameObject;
+            var rti = bgI.rectTransform;
+            CreatePanel(rti, "IHdrBar", new Vector2(0f, +290f), new Vector2(880f, 48f), ColBsodHdr);
+            CreateTxt(rti, "IHdrTxt", "ISFD  //  ATTITUDE & INS KERNEL FAULT", font, 26, ColBsodBg,
+                new Vector2(0f, +290f), new Vector2(860f, 42f), TextAlignmentOptions.Center);
+            CreateTxt(rti, "ISad", ":(", font, 96, ColBsodTxt, new Vector2(0f, +168f), new Vector2(220f, 110f), TextAlignmentOptions.Center);
+            _bsodBodyI = CreateTxt(rti, "IBody",
+                "*** STOP: 0x0000ISFD ***\n\nGYRO / INS REFERENCE LOST\nAIR DATA BUS TIMEOUT\nSTANDBY BATTERY: FAULT",
+                font, 30, ColBsodTxt, new Vector2(0f, -22f), new Vector2(840f, 250f), TextAlignmentOptions.Center);
+            _bsodBodyI.textWrappingMode = TextWrappingModes.Normal;
+            _bsodGlitchI = CreatePanel(rti, "IGlitch", new Vector2(0f, 0f), new Vector2(TileW, 28f), new Color(0.32f, 0.76f, 1.0f, 0.24f)).rectTransform;
+            _bsodAlertBgI = CreatePanel(rti, "IAlertBg", new Vector2(0f, -266f), new Vector2(860f, 74f), new Color(0.84f, 0.12f, 0.12f, 0.95f));
+            _bsodAlertI = CreateTxt(rti, "IAlertTxt", "NO ATTITUDE DATA — EJECT", font, 32, Color.white,
+                new Vector2(0f, -266f), new Vector2(840f, 64f), TextAlignmentOptions.Center);
+            _bsodGoI.SetActive(false);
+        }
+
+        private void ActivateBsodFault()
+        {
+            if (_bsodActive) return;
+            _bsodActive = true;
+            _bsodRenderedFrames = 0;
+            _bsodTimer = 0f;
+            _bootActive = false;
+
+            if (_bootCgL != null) _bootCgL.gameObject.SetActive(false);
+            if (_bootCgR != null) _bootCgR.gameObject.SetActive(false);
+            if (_bootCgI != null) _bootCgI.gameObject.SetActive(false);
+            if (_targetCamGo  != null) _targetCamGo.SetActive(false);
+            if (_landingCamGo != null) _landingCamGo.SetActive(false);
+            if (_preGlitchBarL != null) _preGlitchBarL.enabled = false;
+            if (_preGlitchBarR != null) _preGlitchBarR.enabled = false;
+
+            if (_bsodGoL != null) _bsodGoL.SetActive(true);
+            if (_bsodGoR != null) _bsodGoR.SetActive(true);
+            if (_bsodGoI != null) _bsodGoI.SetActive(true);
+
+            UpdateBsodDiagnostics(0f);
+        }
+
+        private void UpdateBsodDiagnostics(float dt)
+        {
+            _bsodTimer += dt;
+            int partsLost = _dmgSync != null ? _dmgSync.DestroyedPartCount : 0;
+            float minCore = _dmgSync != null ? _dmgSync.MinCoreHitPoints : 0f;
+            float ckpInt  = _dmgSync != null ? _dmgSync.VirtualCockpitIntegrity : 0f;
+            bool bothEng  = _dmgSync != null && _dmgSync.BothEnginesLost;
+            string hitPart = (_dmgSync != null && !string.IsNullOrEmpty(_dmgSync.LastHitPartName))
+                ? _dmgSync.LastHitPartName.ToUpperInvariant() : "AIRFRAME";
+            float spdKt = _ac != null ? _ac.speed * 1.94384f : 0f;
+            float altM  = _ac != null ? Mathf.Max(0f, _ac.GlobalPosition().y) : 0f;
+
+            if (_bsodBodyL != null)
+            {
+                _bsodBodyL.text =
+                    $"MIL-STD-1553B DATA BUS .......... TIMEOUT [FAIL]\n" +
+                    $"KLJ-7A AESA TRANSCEIVER ......... LINK LOST\n" +
+                    $"FLCS QUAD-CHANNEL CORE .......... HALTED\n" +
+                    $"LAST IMPACT ZONE ................ {hitPart}\n" +
+                    $"STRUCTURAL MODULES LOST ......... {partsLost:00}  (CORE {Mathf.RoundToInt(minCore):00}%)\n" +
+                    $"LAST TELEM: {Mathf.RoundToInt(spdKt):000} KT  |  ALT {Mathf.RoundToInt(altM):0000}M  |  DUMP 0x7FF0C160";
+            }
+            if (_bsodBodyR != null)
+            {
+                string engStat = bothEng ? "DUAL FLAMEOUT [DEAD]" : "FADEC BUS LOST [FAIL]";
+                _bsodBodyR.text =
+                    $"WS-15 L/R PROPULSION ............ {engStat}\n" +
+                    $"HYD SYS A / B PRESSURE .......... 0 PSI [LOSS]\n" +
+                    $"AC GEN 1 / 2 MAIN BUS ........... TRIPPED\n" +
+                    $"12-STATION SMS STORES ........... OFFLINE\n" +
+                    $"CANOPY / COCKPIT ARMOR .......... {Mathf.RoundToInt(ckpInt):00}%  (CELL INTACT)\n" +
+                    $"RECOVERY: MANUAL K-36DM EJECTION REQUIRED";
+            }
+            if (_bsodBodyI != null)
+            {
+                _bsodBodyI.text =
+                    $"*** STOP: 0x0000ISFD ***\n\n" +
+                    $"GYRO / INS REFERENCE LOST\n" +
+                    $"STRUCTURAL MODULES LOST: {partsLost:00}\n" +
+                    $"AIRCRAFT BUS: HALTED";
+            }
+
+            // Crisp pulsing red/amber EJECT banner + jittering electronic scan tear!
+            bool blink = ((int)(_bsodTimer * 4.5f) & 1) == 0;
+            Color abCol = blink ? new Color(0.86f, 0.12f, 0.12f, 0.96f) : new Color(0.92f, 0.56f, 0.06f, 0.96f);
+            if (_bsodAlertBgL != null) _bsodAlertBgL.color = abCol;
+            if (_bsodAlertBgR != null) _bsodAlertBgR.color = abCol;
+            if (_bsodAlertBgI != null) _bsodAlertBgI.color = abCol;
+
+            float gY1 = Mathf.Repeat(_bsodTimer * 290f, 640f) - 320f;
+            float gY2 = Mathf.Repeat(-_bsodTimer * 210f + 180f, 640f) - 320f;
+            if (_bsodGlitchL != null) _bsodGlitchL.anchoredPosition = new Vector2(0f, gY1);
+            if (_bsodGlitchR != null) _bsodGlitchR.anchoredPosition = new Vector2(0f, gY2);
+            if (_bsodGlitchI != null) _bsodGlitchI.anchoredPosition = new Vector2(0f, gY1 * 0.85f);
+        }
+
         private void BuildBootOverlays(RectTransform t0, RectTransform t1, RectTransform t2, TMP_FontAsset font)
         {
             Color bootBg = new Color(0.008f, 0.022f, 0.036f, 1f);
@@ -787,8 +972,74 @@ namespace J16Compat035
             if (!_initialized || _ac == null) return;
             try
             {
+                if (_dmgSync == null) _dmgSync = _ac.GetComponent<J16DamageModelSync>();
                 bool ejected = (_ac.pilots != null && _ac.pilots.Length > 0 && _ac.pilots[0] != null && _ac.pilots[0].ejected);
-                if (_ac.disabled || ejected)
+                bool inCockpit = (CameraStateManager.cameraMode == CameraMode.cockpit)
+                              && (CombatHUD.i == null || CombatHUD.i.aircraft == _ac || (_ac.disabled && CombatHUD.i.aircraft == null));
+
+                // Trigger Military Avionics BSOD when aircraft is disabled OR suffers catastrophic structural/engine/avionics damage!
+                bool fatalBsod = _ac.disabled
+                              || (_dmgSync != null && (_dmgSync.DestroyedPartCount >= 2
+                                                    || _dmgSync.BothEnginesLost
+                                                    || _dmgSync.VirtualCockpitIntegrity <= 45f
+                                                    || _dmgSync.MinCoreHitPoints <= 12f));
+                if (fatalBsod && !_bsodActive)
+                    ActivateBsodFault();
+
+                if (_bsodActive)
+                {
+                    float sunElev = RenderSettings.sun != null ? -RenderSettings.sun.transform.forward.y : 0.5f;
+                    float nightT = Mathf.Clamp01(1f - Mathf.InverseLerp(-0.06f, 0.22f, sunElev) * Mathf.Clamp01(RenderSettings.ambientIntensity + 0.35f));
+                    float bsodEm = Mathf.Lerp(1.08f, 0.34f, nightT);
+                    if (_mfdLMat   != null) _mfdLMat.SetColor("_EmissionColor", Color.white * bsodEm);
+                    if (_mfdRMat   != null) _mfdRMat.SetColor("_EmissionColor", Color.white * bsodEm);
+                    if (_isfdMat   != null) _isfdMat.SetColor("_EmissionColor", Color.white * bsodEm);
+                    if (_mirrorMat != null) _mirrorMat.SetColor("_EmissionColor", Color.black);
+                    if (_warnMat   != null)
+                    {
+                        float wPulse = ((int)(Time.time * 6f) & 1) == 0 ? Mathf.Lerp(0.95f, 0.28f, nightT) : 0.08f;
+                        _warnMat.SetColor("_EmissionColor", Color.white * wPulse);
+                    }
+                    if (_bounceLight != null)
+                    {
+                        bool showLight = inCockpit && !ejected;
+                        if (_bounceLight.enabled != showLight) _bounceLight.enabled = showLight;
+                        if (showLight)
+                        {
+                            _bounceLight.color = new Color(0.12f, 0.38f, 1.00f);
+                            float flick = 0.75f + 0.25f * Mathf.Sin(Time.time * 28f);
+                            _bounceLight.intensity = Mathf.Lerp(0.05f, 0.16f, nightT) * flick;
+                        }
+                    }
+
+                    // Always render at least 3 frames immediately so all 7 screens (front + rear WSO) display BSOD even in 3rd-person!
+                    if (_bsodRenderedFrames < 3)
+                    {
+                        _bsodRenderedFrames++;
+                        UpdateBsodDiagnostics(Time.deltaTime);
+                        SetAllOffscreenCamsEnabled(true, false);
+                        return;
+                    }
+
+                    // After initial bake: animate blinking EJECT & scan tear at ~8 Hz while inside cockpit, zero cost outside!
+                    if (inCockpit && !ejected)
+                    {
+                        bool tick = Time.time >= _nextRenderTime;
+                        if (tick)
+                        {
+                            _nextRenderTime = Time.time + 0.125f;
+                            UpdateBsodDiagnostics(0.125f);
+                        }
+                        SetAllOffscreenCamsEnabled(tick, false);
+                    }
+                    else
+                    {
+                        SetAllOffscreenCamsEnabled(false, false);
+                    }
+                    return;
+                }
+
+                if (ejected)
                 {
                     SetAllOffscreenCamsEnabled(false, false);
                     if (_bounceLight != null && _bounceLight.enabled) _bounceLight.enabled = false;
@@ -798,8 +1049,6 @@ namespace J16Compat035
                     if (_mirrorMat != null) _mirrorMat.SetColor("_EmissionColor", Color.black);
                     return;
                 }
-                bool inCockpit = (CameraStateManager.cameraMode == CameraMode.cockpit)
-                              && CombatHUD.i != null && CombatHUD.i.aircraft == _ac;
 
                 if (_bounceLight != null && _bounceLight.enabled != inCockpit)
                     _bounceLight.enabled = inCockpit;
@@ -808,6 +1057,21 @@ namespace J16Compat035
                 {
                     SetAllOffscreenCamsEnabled(false, false);
                     return;
+                }
+
+                // Pre-BSOD momentary hit-glitch blue tear band when taking flak/cannon hits!
+                bool showHitGlitch = _dmgSync != null && (
+                    (Time.time - _dmgSync.LastHitTime) < 0.38f
+                    || (_dmgSync.MinCoreHitPoints < 65f && Mathf.Repeat(Time.time * 1.9f, 1.0f) < 0.08f));
+                if (_preGlitchBarL != null)
+                {
+                    _preGlitchBarL.enabled = showHitGlitch;
+                    if (showHitGlitch) _preGlitchBarL.rectTransform.anchoredPosition = new Vector2(0f, UnityEngine.Random.Range(-240f, 240f));
+                }
+                if (_preGlitchBarR != null)
+                {
+                    _preGlitchBarR.enabled = showHitGlitch;
+                    if (showHitGlitch) _preGlitchBarR.rectTransform.anchoredPosition = new Vector2(0f, UnityEngine.Random.Range(-240f, 240f));
                 }
 
                 if (Time.time >= _nextDimmerTime)
