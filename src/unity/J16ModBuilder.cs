@@ -599,18 +599,24 @@ public static class J16ModBuilder
         SetFloat(so, "takeoffDistance", 620f);
         SetFloat(so, "cornerSpeed", 200f);
 
-        // Register ALL 5 4K liveries (slots 0/1 = BDF/PALA defaults; slots 2..6 = faction=null so both factions & Editor can select all 5!)
+        // Register ALL 8 4K liveries explicitly for BOTH BDF (slots 0..7) and PALA (slots 8..15)!
+        // Matches vanilla Multirole1 faction-explicit registration (ZERO faction=null entries, ZERO duplicates!)
+        // so BOTH vanilla Hangar/MissionEditor AND 3rd-party faction-filtered livery selector mods list all 8 liveries!
         var liveries = so.FindProperty("liveries");
         if (liveries != null && liveries.isArray && liveries.arraySize >= 2)
         {
             Object bdfFaction  = liveries.GetArrayElementAtIndex(0).FindPropertyRelative("faction")?.objectReferenceValue;
             Object palaFaction = liveries.GetArrayElementAtIndex(liveries.arraySize - 1).FindPropertyRelative("faction")?.objectReferenceValue;
 
-            liveries.arraySize = 2 + livs.Length;
-            SetLiverySlot(liveries.GetArrayElementAtIndex(0), livs[0].displayName, bdfFaction,  livs[0].guid);
-            SetLiverySlot(liveries.GetArrayElementAtIndex(1), livs[1].displayName, palaFaction, livs[1].guid);
+            liveries.arraySize = livs.Length * 2;
+            // BDF slots [0..7]: default [0] = PLAAF Low-Vis 61249
             for (int i = 0; i < livs.Length; i++)
-                SetLiverySlot(liveries.GetArrayElementAtIndex(2 + i), livs[i].displayName, null, livs[i].guid);
+                SetLiverySlot(liveries.GetArrayElementAtIndex(i), livs[i].displayName, bdfFaction, livs[i].guid);
+            // PALA slots [8..15]: default [8] = Theater Two-Tone Splinter, [9] = PLAAF 61249, then [10..15] = 03..08
+            SetLiverySlot(liveries.GetArrayElementAtIndex(livs.Length + 0), livs[1].displayName, palaFaction, livs[1].guid);
+            SetLiverySlot(liveries.GetArrayElementAtIndex(livs.Length + 1), livs[0].displayName, palaFaction, livs[0].guid);
+            for (int i = 2; i < livs.Length; i++)
+                SetLiverySlot(liveries.GetArrayElementAtIndex(livs.Length + i), livs[i].displayName, palaFaction, livs[i].guid);
         }
 
         // Clear legacy 0.34 'loadouts' array (removed in Nuclear Option 0.35.4 -> eliminates all 14 Blueprinter WeaponMount warnings!)
@@ -1063,7 +1069,7 @@ public static class J16ModBuilder
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        // 4. Wire Canopy hinge + explosive jettison on ejection!
+        // 4. Wire Canopy hinge + explosive jettison on ejection + watertight closed-canopy Rain Shield collider!
         var j16Canopy = FindJ16("J16_Canopy_Hinge");
         BoxCollider canopyCol = null;
         if (j16Canopy != null)
@@ -1073,6 +1079,34 @@ public static class J16ModBuilder
             canopyCol.center = new Vector3(0.0f, 0.0f, 1.80f);
             canopyCol.size   = new Vector3(0.95f, 0.75f, 3.60f);
             canopyCol.enabled = false;
+
+            // Watertight convex MeshCollider roof shield (moves with canopy hinge, Layer 14 = CockpitAndExternal)
+            // so 3rd-party weather/rain mods (ParticleSystem.collision & Physics.Raycast) stop rain cleanly on the glass!
+            // Runtime J16CanopyRainShield ignores own-aircraft collisions and auto-disables when canopy opens or jettisons.
+            var canMeshForCol = FindJ16("J16_Canopy");
+            var oldShield = j16Canopy.Find("J16_Canopy_RainShield");
+            if (oldShield != null) Object.DestroyImmediate(oldShield.gameObject);
+            if (canMeshForCol != null)
+            {
+                var oldShield2 = canMeshForCol.Find("J16_Canopy_RainShield");
+                if (oldShield2 != null) Object.DestroyImmediate(oldShield2.gameObject);
+                var mf = canMeshForCol.GetComponent<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null)
+                {
+                    var shieldGo = new GameObject("J16_Canopy_RainShield");
+                    shieldGo.layer = 14;
+                    shieldGo.transform.SetParent(canMeshForCol, false);
+                    shieldGo.transform.localPosition = Vector3.zero;
+                    shieldGo.transform.localRotation = Quaternion.identity;
+                    shieldGo.transform.localScale    = Vector3.one;
+                    var mc = shieldGo.AddComponent<MeshCollider>();
+                    mc.sharedMesh = mf.sharedMesh;
+                    mc.convex = true;
+                    mc.isTrigger = false;
+                    mc.enabled = true;
+                    Debug.Log("[J16Build] Added watertight convex J16_Canopy_RainShield MeshCollider on Layer 14.");
+                }
+            }
         }
         foreach (var can in FindCompsByTypeName(root, "Canopy"))
         {
@@ -1288,15 +1322,15 @@ public static class J16ModBuilder
                 }
             }
             else if (tn == "wingtipvortex_L")
-                tr.position = root.transform.TransformPoint(new Vector3(-7.32f, +0.02f, -4.78f));
+                tr.position = root.transform.TransformPoint(new Vector3(-7.44f, +0.08f, -4.72f));
             else if (tn == "wingtipvortex_R")
-                tr.position = root.transform.TransformPoint(new Vector3(+7.32f, +0.02f, -4.78f));
+                tr.position = root.transform.TransformPoint(new Vector3(+7.44f, +0.08f, -4.72f));
             else if (tn == "vaporCone")
-                tr.position = root.transform.TransformPoint(new Vector3(0.0f, +0.28f, -0.35f));
+                tr.position = root.transform.TransformPoint(new Vector3(0.0f, +0.34f, -0.55f));
             else if (tn == "wingVapor_L")
-                tr.position = root.transform.TransformPoint(new Vector3(-2.85f, +0.24f, -0.95f));
+                tr.position = root.transform.TransformPoint(new Vector3(-3.20f, +0.34f, -1.30f));
             else if (tn == "wingVapor_R")
-                tr.position = root.transform.TransformPoint(new Vector3(+2.85f, +0.24f, -0.95f));
+                tr.position = root.transform.TransformPoint(new Vector3(+3.20f, +0.34f, -1.30f));
             else if (tn == "gun" || tn == "gunMuzzle")
             {
                 // Authentic J-16 right-LERX GSh-30-1 30mm cannon port!

@@ -3,7 +3,7 @@
 [![Game](https://img.shields.io/badge/Nuclear%20Option-0.35.4%20(Unity%206)-0b6bcb)](#installation--安装说明)
 [![Blueprinter](https://img.shields.io/badge/Blueprinter-2.2.1-2ea44f)](#installation--安装说明)
 [![RefuelPortV1](https://img.shields.io/badge/Aerial%20Refueling-C--31F%20%2F%20ERS%20RefuelPortV1-6f42c1)](#5-retractable-aerial-refueling-probe--cockpit-voice-alerts--伸缩受油管与语音告警)
-[![Release](https://img.shields.io/badge/Release-J16__1.5.0-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
+[![Release](https://img.shields.io/badge/Release-J16__1.5.1-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
 
 Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole strike fighter mod for **Nuclear Option 0.35**, featuring a 34-part physical breakup airframe with double-sided 3D aviation internals & KLJ-7A AESA radar bay, a modern sculpted tandem 3D cockpit with AVIC boot sequence, live dual MFDs, real rear-view mirrors, and zero-occlusion EOTS optics, 8× 4K PBR liveries with matching damage maps, twin WS-15 turbofans with articulated nozzle iris petals, custom Flanker C* FLCS with Pugachev's Cobra authority, authentic 30 mm GSh-30-1 autocannon, 12 sculpted conformal pylons with 3rd-party weapon pack auto-fitting, a 2-stage telescoping refueling probe (`RefuelPortV1`), Gemini Catgirl PLAAF cockpit voice warnings, and a deeply configurable multi-ship Ace / Boss AI system.
 
@@ -38,12 +38,14 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 - **AVIC Boot Animation & Live Dual 2K MFDs + ISFD**: Custom 4.2 s AVIC startup BIT sequence transitioning into live **KLJ-7A AESA TWS B-Scope**, **TargetCam / EOTS PiP**, **WS-15 Twin FADEC gauges**, **12-Station SMS**, and dedicated **ISFD** standby attitude display — throttled cleanly in 1st-person only with 10 Hz Day/Night dimming and purple anti-glare canopy coating.
 - **Real Framed Rear-View Mirrors**: Live rendered rear-view mirrors with black anodized bezels and night dimming.
 - **Zero-Occlusion `TargetCam` Guard (`v14.4`)**: External chin/tail/belly camera mounts paired with a per-pass URP `RenderPipelineManager` own-airframe occlusion guard — 0% internal bulkhead or nose cone obstruction across full 360° tracking (including aerial refueling rendezvous).
+- **Watertight Rainproof Canopy Shield (`v15.1`)**: Fitted convex Layer-14 canopy MeshCollider (`J16_Canopy_RainShield`) paired with a zero-GC runtime rain-particle interior sweeper — blocks raindrops from 3rd-party weather/rain mods cleanly on the closed glass while naturally opening when the canopy lifts or jettisons.
 - **Down-Lock Nose Gear Headlight Guard (`v14.4`)**: Real fighter down-lock microswitch cuts the 2000-intensity nose headlight during gear transit, with a strict `-14°` downward `22°` spotlight cone so zero light ever bleeds into the cockpit.
 
 ### 2. 34-Part Physical Breakup, Double-Sided 3D Internals & 8× 4K PBR Liveries / 34 部件解体、双面内构与 8 套 4K 涂装
 - **1:1 Donor-Matched 34-Part Breakup**: Zero-Flex intact visual tree decoupled from PhysX joints until structural detachment; progressive realistic damage shader + double-sided aviation green primer ribs, bulkheads, wing spars, twin WS-15 engine cores, and **KLJ-7A AESA radar array**.
-- **8× Realistic DCS-Grade 4K PBR Liveries (+ 4K Sculpted Normal, 4K Metallic/Roughness, 2K Crevice AO & 8 Matching 2K `_Dmg` Maps, `v15.0`)**:
-  - True dielectric matte-satin military paint (`Metallic 0.03–0.09`, `Glossiness 0.22–0.34`), dead-matte composite radomes (`0.00 / 0.17`), and bare heat-blued brushed titanium twin WS-15 engine shrouds (`0.92–0.97 / 0.74–0.88`) — zero plastic look!
+- **8× Realistic DCS-Grade 4K PBR Liveries (+ 4K Sculpted Normal, 4K Metallic/Roughness, 2K Crevice AO & 8 Matching 2K `_Dmg` Maps, `v15.0 / v15.1`)**:
+  - True dielectric matte-satin military paint (`Metallic 0.03–0.09`, `Glossiness 0.22–0.34`), dead-matte composite radomes (`0.00 / 0.17`), and bare heat-blued brushed titanium twin WS-15 engine shrouds (`0.92–0.97 / 0.74–0.88`) — zero plastic look, spotless horizontal stabilizers across all 8 liveries!
+  - Explicitly registered for both **BDF (0–7)** and **PALA (8–15)** with zero `null`-faction entries (`v15.1`) for 100% compatibility with vanilla menus and 3rd-party livery/hangar selector mods.
   - Real J-16 recessed panel lines, rivet rows, access hatches, per-panel tonal variation, subtle airflow streaks, and 30 mm GSh-30-1 gun-gas blast plume cutting authentically through markings:
   1. `PLAAF Low-Vis Grey (61249)` — 解放军空军低可视度灰
   2. `Tactical Two-Tone Grey` — 战术双灰迷彩
@@ -55,7 +57,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
   8. `Aggressor Splinter` — 假想敌蓝灰碎斑迷彩
 
 ### 3. Twin WS-15 Propulsion, Flanker Digital C* FLCS & Authentic Audio / 双发 WS-15、侧卫数字飞控与音效
-- **Twin WS-15 Emei Turbofans**: **370 kN total wet thrust** (`2× 112 kN dry + 2× 73 kN AB`), Mach 2.3+ dash, mechanical 16-sector articulated convergent-divergent nozzle petals, spinning intake fans, dorsal airbrake with 2-stage telescoping hydraulic ram, animated nose-wheel steering, and Mach cone / LERX vortex condensation VFX.
+- **Twin WS-15 Propulsion, Swept Hydraulic Flaperons & Volumetric Flanker Vortices (`v15.1`)**: **370 kN total wet thrust** (`2× 112 kN dry + 2× 73 kN AB`), Mach 2.3+ dash, mechanical 16-sector articulated convergent-divergent nozzle petals, spinning intake fans, dorsal airbrake with 2-stage telescoping hydraulic ram, animated nose-wheel steering, exact 20.2°/24.2° swept-hinge smooth hydraulic flaps/ailerons + 11.2° swept rudders (including automatic high-AoA maneuvering flaperons), and **DCS-grade volumetric curved dual-shell LERX strake vortex tubes + airfoil-hugging swept over-wing condensation sheets + sun/night-adaptive lighting**.
 - **Dual-Zone Flanker C* FLCS**: Crisp high-G combat authority with zero-PIO takeoff smoothing (Flight Assist ON) and zero-drift constant-altitude **Pugachev's Cobra** super-maneuverability (Flight Assist OFF).
 - **30 mm GSh-30-1 Autocannon & Takeoff BGM**: Real right-LERX 30 mm cannon with custom cockpit burst/stop audio + studio *The Dragon's Roar (且听龙吟)* takeoff music.
 
@@ -65,7 +67,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 
 ### 5. Retractable Aerial Refueling Probe & Cockpit Voice Alerts / 伸缩受油管与语音告警
 - **RefuelPortV1 Standard Compliance**: 2-stage mechanical flush-stowed telescoping refueling probe (`J16_RefuelDoor_Hinge` → `J16_RefuelProbe_Hinge` → `J16_RefuelProbe_Telescope`) with night inspection spotlight; natively supported by **C-31F (1.10.0+)** and **ERS (1.6.0+)** for both Player and AI aerial refueling, plus manual `F8` toggle.
-- **PLAAF-Style "Gemini Catgirl" Cockpit Voice Warnings (`v14.4` Smart RWR)**: 13 embedded studio radio-EQ Chinese voice alerts with **edge-triggered radar-lock detection** (silent during continuous lock; only announces new lock / new emitter), **per-missile ID deduplication**, hysteresis-latched Over-G / High-AoA, configurable cooldowns, separate `EnableRadarLockVoice` switch, and optional in-flight mute hotkey.
+- **Switchable Bilingual Cockpit Voice Warnings — Chinese (Gemini Catgirl) & English Tactical Voice (`v15.1`)**: 14 embedded studio radio-EQ Chinese alerts + 14 embedded NATO/USAF-style English alerts with **live mid-flight `F10` switching** (`[CockpitVoice] VoiceLanguage` / `VoiceLanguageSwitchKey`), **edge-triggered radar-lock detection** (silent during continuous lock; only announces new lock / new emitter), **per-missile ID deduplication**, hysteresis-latched Over-G / High-AoA, configurable cooldowns, separate `EnableRadarLockVoice` switch, and optional in-flight mute hotkey.
 
 ### 6. Exclusive J-16 Ace / Boss AI with Fine-Grained Switches (`v14.3`) / 专属王牌 AI 与精细可调开关
 - **Multi-Ship Flight Zero-Overkill & Drag-and-Bag**: Squadron-wide `FactionHQ` target & MCM assignment deduplication + automatic wingman six-saver priority.
@@ -84,7 +86,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 4. *(Optional / 可选)* `ErogeWeaponPack`, `AryxWeaponsPack`, `C-31F Tanker` / `ERS` — automatically detected if installed; not required.
 
 ### Install Steps / 安装步骤
-1. Download **`Shenyang_J16_1.5.0.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
+1. Download **`Shenyang_J16_1.5.1.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
 2. Extract both files into your game's `BepInEx\plugins\` folder:
    ```text
    <Nuclear Option>\BepInEx\plugins\
@@ -112,6 +114,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 | `[AI_Features]` | `EnableInfiniteFlares` | `true` | `[Cheat]` Auto-replenish countermeasures |
 | `[AI_Features]` | `EnableMissileEccmBoost` | `true` | `[Cheat]` Missile turn/thrust & KLJ-7A ECCM re-lock boost |
 | `[AI_Tuning]` | `DrfmSpoofChance` / `BossDamageMultiplier` | `0.92` / `0.22` | Set `0.0` / `1.0` for stock missile defense & vanilla durability |
+| `[CockpitVoice]` | `VoiceLanguage` / `VoiceLanguageSwitchKey` | `Chinese` / `F10` | Switch live between `Chinese` (Gemini Catgirl) and `English` (Tactical Fighter Voice) |
 | `[CockpitVoice]` | `EnableCatgirlVoiceAlerts` / `EnableRadarLockVoice` | `true` / `true` | Master toggle & separate radar-lock voice toggle |
 | `[CockpitVoice]` | `RadarLockCooldownSec` / `MissileAlertCooldownSec` | `25.0` / `14.0` | Edge-triggered radar lock & per-missile repeat intervals |
 | `[CockpitVoice]` | `CatgirlVoiceMuteKey` | `None` | Optional in-flight hot-mute key (e.g. `F9`) |

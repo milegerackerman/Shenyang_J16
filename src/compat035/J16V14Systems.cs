@@ -471,7 +471,8 @@ namespace J16Compat035
     // =========================================================================
     public sealed class J16CatgirlVoiceWarningController : MonoBehaviour
     {
-        private static readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, AudioClip> _clipsCn = new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, AudioClip> _clipsEn = new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
         private static bool _clipsLoaded;
 
         private Aircraft _ac;
@@ -502,8 +503,15 @@ namespace J16Compat035
         {
             "boot_ready", "pull_up", "over_g", "aoa_limit", "stall",
             "missile_alert", "radar_lock", "bingo_fuel", "fuel_critical",
-            "probe_open", "probe_closed", "ammo_empty", "eject_warning"
+            "probe_open", "probe_closed", "ammo_empty", "eject_warning", "lang_switch"
         };
+
+        private static bool IsEnglishMode()
+        {
+            string v = J16Compat035Plugin.VoiceLanguage != null ? J16Compat035Plugin.VoiceLanguage.Value : "Chinese";
+            if (string.IsNullOrEmpty(v)) return false;
+            return v.StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        }
 
         private static void EnsureClipsLoaded()
         {
@@ -512,10 +520,12 @@ namespace J16Compat035
             for (int i = 0; i < ClipIds.Length; i++)
             {
                 string id = ClipIds[i];
-                var c = J16Compat035Plugin.LoadEmbeddedWavClip("j16_cat_" + id + ".wav", "J16_Catgirl_" + id);
-                if (c != null) _clips[id] = c;
+                var cn = J16Compat035Plugin.LoadEmbeddedWavClip("j16_cat_" + id + ".wav", "J16_Catgirl_" + id);
+                if (cn != null) _clipsCn[id] = cn;
+                var en = J16Compat035Plugin.LoadEmbeddedWavClip("j16_en_" + id + ".wav", "J16_English_" + id);
+                if (en != null) _clipsEn[id] = en;
             }
-            J16Compat035Plugin.Log?.LogInfo($"[J16CatgirlRWR] Loaded {_clips.Count}/{ClipIds.Length} Gemini catgirl PLAAF cockpit voice alerts.");
+            J16Compat035Plugin.Log?.LogInfo($"[J16CockpitVoice] Loaded CN={_clipsCn.Count}/{ClipIds.Length} (Gemini Catgirl) + EN={_clipsEn.Count}/{ClipIds.Length} (Tactical English) cockpit voice alerts. Active={(IsEnglishMode() ? "English" : "Chinese")}.");
         }
 
         private void Awake()
@@ -550,7 +560,12 @@ namespace J16Compat035
             if (_userMuted || !IsActiveLocalPlayerJ16() || _voiceSrc == null || Time.timeScale < 0.05f) return;
             float now = Time.time;
             if (_cooldownUntil.TryGetValue(clipId, out float until) && now < until) return;
-            if (!_clips.TryGetValue(clipId, out var clip) || clip == null) return;
+            var bank = IsEnglishMode() ? _clipsEn : _clipsCn;
+            if (!bank.TryGetValue(clipId, out var clip) || clip == null)
+            {
+                var fb = IsEnglishMode() ? _clipsCn : _clipsEn;
+                if (!fb.TryGetValue(clipId, out clip) || clip == null) return;
+            }
 
             bool busy = _voiceSrc.isPlaying && now < _playingUntil;
             if (busy && priority >= _playingPriority) return;
@@ -659,7 +674,31 @@ namespace J16Compat035
                 {
                     _userMuted = !_userMuted;
                     if (_userMuted && _voiceSrc != null && _voiceSrc.isPlaying) _voiceSrc.Stop();
-                    try { SceneSingleton<AircraftActionsReport>.i?.ReportText(_userMuted ? "J-16 语音告警: 已静音" : "J-16 语音告警: 已开启", 2.5f); } catch { }
+                    string msg = IsEnglishMode()
+                        ? (_userMuted ? "J-16 Cockpit Voice: MUTED" : "J-16 Cockpit Voice: ACTIVE (English)")
+                        : (_userMuted ? "J-16 语音告警: 已静音" : "J-16 语音告警: 已开启 (中文)");
+                    try { SceneSingleton<AircraftActionsReport>.i?.ReportText(msg, 2.5f); } catch { }
+                }
+            }
+
+            // Live mid-flight Chinese <-> English voice pack switch key (default F10, saved to config!)
+            if (Time.timeScale > 0.05f && J16Compat035Plugin.VoiceLanguageSwitchKey != null)
+            {
+                KeyCode sk = J16Compat035Plugin.VoiceLanguageSwitchKey.Value;
+                if (sk != KeyCode.None && Input.GetKeyDown(sk))
+                {
+                    bool nowEn = !IsEnglishMode();
+                    if (J16Compat035Plugin.VoiceLanguage != null)
+                        J16Compat035Plugin.VoiceLanguage.Value = nowEn ? "English" : "Chinese";
+                    _userMuted = false;
+                    _cooldownUntil.Remove("lang_switch");
+                    _playingPriority = 99;
+                    _playingUntil = 0f;
+                    TriggerAlert("lang_switch", 1, 0.5f, 0.90f);
+                    string msg = nowEn
+                        ? $"J-16 Voice: English Tactical ({sk} to switch)"
+                        : $"J-16 语音告警: 中文 Gemini 猫娘 ({sk} 切换)";
+                    try { SceneSingleton<AircraftActionsReport>.i?.ReportText(msg, 3.0f); } catch { }
                 }
             }
 
