@@ -1,5 +1,19 @@
 # Changelog — Shenyang J-16 Strike Flanker
 
+## [1.6.1] — 2027-01-02
+### AI Stability, Takeoff & Tactical Altitude Overhaul (Plugin v15.20 → v15.23)
+- **Complete AI Taxi & Takeoff Overhaul (Zero Runway Spins / Overweight Bricks / Climbout Overshoot)**:
+  - Restored KR-67-calibrated `ControlsFilter.FlyByWire` baseline for AI (`yawTightness = 0.95`, `rollTightness = 0.22`, `maxRollAngularVel = 8.5`, `gLimitPositive = 8.5G`, `alphaLimiter = 23°`), eliminating runway fishtailing and roll-over ejections.
+  - Populated 5 balanced PLAAF `StandardLoadouts` (`21–25.5 t` CAP / Multirole / SEAD / Anti-Ship / Precision Strike), preventing AI from spawning as overweight 32+ t bricks.
+  - Calibrated `AircraftParameters` (`takeoffSpeed = 82`, `takeoffDistance = 1200`, `landingSpeed = 76`, `approachSpeed = 66`, `groundTurningRadius = 18`, `spawnOffset.y = 2.32`).
+  - Added WS-15 AI taxi thrust tamer (`OnAiTaxiFixedUpdatePostfix`) and a unified single-layer AI takeoff controller (`0–85 m AGL` inside `OnFlyByWireFilter` with speed-scheduled dynamic-pressure damping `qFade` targeting `+9.5° ~ +12.5°` climbout with zero fixed nose-up bias or double-FBW conflict).
+- **Realistic Tactical BVR Altitude Envelope (Eliminated Unexplained 8–10 km Stratosphere Climbs)**:
+  - Replaced the blind `7,800–10,200 m` stratosphere loft and `7,200 m` F-Pole Crank floor with target-relative tactical energy advantage (`target alt + 500–1,100 m`, capped at `1,200–3,800 m` and gated on `speed > 165 m/s` & `radarAlt > 220 m`), plus a `1,400–2,600 m` Crank floor and stale-`targetHeight` cap across mode switches.
+- **Removed Unstable AI High-G / Super-Maneuver Physics Overrides (Pure Real Aerodynamics)**:
+  - Completely removed AI Cobra Reversal (`TryTriggerAndRunCobraReversal`), 3D TVC rigidbody hijacking (`ApplyBossTvcSuperManeuver` / `19.5G` force overrides), elevated AI FBW G/AoA overrides, and violent terminal oblique pull spikes (`EnableCobraReversal`, `EnableTvcSuperManeuver`, and `TvcMaxG` config keys removed).
+  - Softened radar/IR evasion `aimEffort` (`0.78–0.80`) and Zero-CFIT pull-up (`-0.68`) so AI J-16s fly 100% smoothly on authentic aerodynamics while keeping all reliable Ace/WSO capabilities (multi-target LOAL fire control, Flight Zero-Overkill + Drag & Bag six-saver, WSO SEAD/Anti-Ship/Precision Strike, MCM anti-missile interception + 30 mm CIWS, DRFM jammer + smooth 90° horizontal Doppler notch + IR AB-chop/flares, and configurable Boss toggles).
+  - Human player C* FLCS & Assist-OFF Pugachev's Cobra remain 100% untouched.
+
 ## [1.6.0] — 2027-01-02
 ### Major Feature & Optimization Release (Plugin v15.4 → v15.19)
 - **Fully Automatic PLAAF PTK-10-2 Twin Cruciform Drag Chute (`J16DragChute.cs`)**:

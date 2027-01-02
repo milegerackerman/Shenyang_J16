@@ -943,6 +943,7 @@ namespace J16Compat035
     public sealed class J16ApexAceAiController : MonoBehaviour
     {
         private Aircraft _ac;
+        private float _spawnTime;
         internal float LastSalvoBoostTime = -99f;
         internal float IrChopUntil = -99f;
         internal float LastCmBurstTime = -99f;
@@ -951,7 +952,7 @@ namespace J16Compat035
         internal float NextCrankFlipTime;
         internal bool ActiveCombatManeuver;
 
-        // Multi-ship Zero-Overkill, WSO Air/SEAD/Anti-Ship, MCM, Cobra Reversal & DRFM state
+        // Multi-ship Zero-Overkill, WSO Air/SEAD/Anti-Ship, MCM & DRFM state (v15.23: all high-G/Cobra/TVC hacks removed!)
         private float _nextWsoScanTime;
         private float _nextStrikeScanTime;
         private float _nextFlareRefillTime;
@@ -960,19 +961,6 @@ namespace J16Compat035
         private float _lastStrikeLaunchTime = -99f;
         private float _lastMcmLaunchTime = -99f;
         private float _lastBossGunBurstTime = -99f;
-
-        // Pugachev's Cobra Reversal (6 o'clock overshoot counter-kill!) state
-        private bool _cobraActive;
-        private float _cobraStartTime = -99f;
-        private float _cobraCooldownUntil = -99f;
-        private Aircraft _cobraTarget;
-        private Vector3 _cobraInitFwd;
-        private Vector3 _cobraPitchAxis;
-
-        // Standoff SEAD / Anti-Ship break-off vector
-        private bool _hasStandoffBreakoff;
-        private Vector3 _standoffThreatPos;
-        private float _standoffBreakoffUntil = -99f;
 
         private readonly Dictionary<int, float> _banditLaunchCooldown = new Dictionary<int, float>();
         private readonly Dictionary<int, float> _surfaceLaunchCooldown = new Dictionary<int, float>();
@@ -1015,6 +1003,7 @@ namespace J16Compat035
         private void Awake()
         {
             _ac = GetComponent<Aircraft>();
+            _spawnTime = Time.time;
             CrankSign = (GetInstanceID() & 1) == 0 ? 1 : -1;
         }
 
@@ -1060,6 +1049,13 @@ namespace J16Compat035
         {
             if (_ac == null) return true;
             if (_ac.gearState != LandingGear.GearState.LockedRetracted) return true;
+            // v15.20: Never hijack AI during Taxi, Takeoff, Landing, or initial post-takeoff climbout (< 150m AGL)!
+            Pilot p0 = (_ac.pilots != null && _ac.pilots.Length > 0) ? _ac.pilots[0] : null;
+            if (p0 != null && (p0.currentState is AIPilotTaxiState || p0.currentState is AIPilotTakeoffState
+                || p0.currentState is AIPilotLandingState || p0.currentState is AIPilotShortLandingState))
+                return true;
+            if (_ac.radarAlt < 150f && (_ac.speed < 140f || (Time.time - _spawnTime) < 25f))
+                return true;
             var port = _ac.GetComponent<J16RefuelPortV1>();
             var mws = _ac.GetMissileWarningSystem();
             bool incoming = mws != null && mws.IsWarning();
@@ -1472,8 +1468,7 @@ namespace J16Compat035
             // 2. Boss 30mm GSh-30-1 Auto-Sniper Gunner (accurate 890 m/s lead bursts inside 1.9 km & 8 deg!)
             if (now - _lastBossGunBurstTime >= 0.11f)
             {
-                // Prefer Cobra Reversal target if in Phase 2 snap-shot, otherwise closest bandit!
-                Aircraft gunTarget = (_cobraActive && _cobraTarget != null && !_cobraTarget.disabled) ? _cobraTarget : _hostileCache[0];
+                Aircraft gunTarget = _hostileCache[0];
                 if (gunTarget != null && !gunTarget.disabled && gunTarget.rb != null)
                 {
                     Vector3 relPos = gunTarget.GlobalPosition() - _ac.GlobalPosition();
@@ -1650,152 +1645,10 @@ namespace J16Compat035
                     if (_surfaceLaunchCooldown.Count > 128) _surfaceLaunchCooldown.Clear();
                     if (useZeroOverkill)
                         J16FlightCoordinator.RegisterShot(_ac.NetworkHQ, tid, GetInstanceID(), 18.0f);
-
-                    // After firing standoff SEAD / Anti-Ship salvo within 22 km, initiate smart standoff break-off away from SAMs/CIWS!
-                    if ((isSam || isShip) && dist < 24000f)
-                    {
-                        _hasStandoffBreakoff = true;
-                        _standoffThreatPos = tgt.GlobalPosition().AsVector3();
-                        _standoffBreakoffUntil = now + 9.5f;
-                    }
                     break;
                 }
                 catch { }
             }
-        }
-
-        // =====================================================================
-        // TRUE WVR PUGACHEV'S COBRA REVERSAL (82-DEG OVER-SHOOT COUNTER-KILL!)
-        //   Triggers when an enemy fighter closes fast on our 6 o'clock (< 1.38 km):
-        //     * Phase 1 (0.00..1.05s): Pop airbrake + chop throttle + pitch nose up 82° AoA -> sudden airbraking!
-        //     * Phase 2 (1.05..2.65s): Full AB + snap nose down onto overshot bandit -> instant PL-10 + 30mm kill!
-        // =====================================================================
-        private bool TryTriggerAndRunCobraReversal(float dt, Missile urgentThreat, float threatDist)
-        {
-            if (!FeatureOn(J16Compat035Plugin.AiEnableCobraReversal, true)) { _cobraActive = false; return false; }
-            var rb = _ac.rb;
-            if (rb == null || _ac.gearState != LandingGear.GearState.LockedRetracted) { _cobraActive = false; return false; }
-
-            float now = Time.time;
-
-            // Abort Cobra cleanly if an enemy missile is about to hit us or altitude drops too low!
-            if (_cobraActive && (_ac.radarAlt < 210f || (urgentThreat != null && threatDist < 1100f) || now - _cobraStartTime > 2.70f))
-            {
-                _cobraActive = false;
-                _cobraCooldownUntil = now + 11.0f;
-                return false;
-            }
-
-            if (!_cobraActive)
-            {
-                if (now < _cobraCooldownUntil || _ac.radarAlt < 280f || _ac.speed < 145f || _ac.speed > 350f)
-                    return false;
-                if (urgentThreat != null && threatDist < 1500f) return false;
-
-                // Search for an aggressive bandit chasing our 6 o'clock cone!
-                Aircraft chaser = null;
-                float bestDist = 1380f;
-                Vector3 myPos = _ac.GlobalPosition().AsVector3();
-                Vector3 myTail = -_ac.transform.forward;
-                for (int i = 0; i < _hostileCache.Count; i++)
-                {
-                    var b = _hostileCache[i];
-                    if (b == null || b.disabled) continue;
-                    Vector3 rel = b.GlobalPosition().AsVector3() - myPos;
-                    float d = rel.magnitude;
-                    if (d < 240f || d > bestDist) continue;
-                    Vector3 dir = rel / d;
-                    // Bandit is behind our 6 (< 44° from tail), pointing at us (< 32°), and closing/matching speed!
-                    if (Vector3.Dot(myTail, dir) > 0.72f
-                        && Vector3.Dot(b.transform.forward, -dir) > 0.84f
-                        && b.speed >= _ac.speed - 22f)
-                    {
-                        bestDist = d;
-                        chaser = b;
-                    }
-                }
-                if (chaser == null) return false;
-
-                _cobraActive = true;
-                _cobraStartTime = now;
-                _cobraTarget = chaser;
-                _cobraInitFwd = _ac.transform.forward;
-                Vector3 upRef = Vector3.Dot(_ac.transform.up, Vector3.up) >= 0f ? _ac.transform.up : Vector3.up;
-                _cobraPitchAxis = Vector3.Cross(upRef, _cobraInitFwd).normalized;
-                if (_cobraPitchAxis.sqrMagnitude < 0.01f) _cobraPitchAxis = _ac.transform.right;
-            }
-
-            ActiveCombatManeuver = true;
-            float elapsed = now - _cobraStartTime;
-            var inp = _ac.GetInputs();
-            Vector3 vel = rb.linearVelocity;
-            float spd = vel.magnitude;
-
-            if (elapsed < 1.05f)
-            {
-                // PHASE 1: PUGACHEV 82-DEGREE PITCH-UP + DORSAL AIRBRAKE + HIGH-AOA DRAG DECEL (FORCES OVERSHOOT!)
-                if (inp != null) { inp.throttle = 0.06f; inp.brake = 1.0f; inp.pitch = -1.0f; inp.roll = 0f; }
-
-                // Target nose attitude pitched +82 deg UP from initial flight vector around aircraft right axis!
-                Vector3 targetNose = Quaternion.AngleAxis(-82f, _cobraPitchAxis) * _cobraInitFwd;
-                Vector3 curFwd = _ac.transform.forward;
-                Vector3 ax = Vector3.Cross(curFwd, targetNose);
-                if (ax.sqrMagnitude > 1e-5f)
-                {
-                    float errRad = Vector3.Angle(curFwd, targetNose) * Mathf.Deg2Rad;
-                    Vector3 desW = ax.normalized * Mathf.Min(errRad * 5.2f, 3.1f);
-                    rb.angularVelocity = Vector3.Lerp(rb.angularVelocity, desW, Mathf.Clamp01(dt * 11f));
-                }
-
-                // Authentic flat-plate Cobra airbraking drag (decelerates sharply while holding altitude safe!)
-                if (spd > 92f)
-                    rb.AddForce((-vel / spd) * 68f, ForceMode.Acceleration);
-                // Keep mild upward lift floor so aircraft never pancakes into the ground during Cobra!
-                rb.AddForce(Vector3.up * 8.2f, ForceMode.Acceleration);
-            }
-            else
-            {
-                // PHASE 2: NOSE-DROP SNAP-SHOT COUNTER-KILL! Full AB onto the overshot bandit's exposed tailpipes!
-                if (inp != null) { inp.throttle = 1.0f; inp.brake = 0f; }
-
-                Vector3 aimDir = _cobraInitFwd;
-                if (_cobraTarget != null && !_cobraTarget.disabled)
-                {
-                    Vector3 rel = _cobraTarget.GlobalPosition() - _ac.GlobalPosition();
-                    float d = rel.magnitude;
-                    if (d > 50f)
-                    {
-                        Vector3 lead = rel;
-                        if (_cobraTarget.rb != null)
-                            lead += (_cobraTarget.rb.linearVelocity - vel) * Mathf.Clamp(d / 890f, 0.05f, 1.5f);
-                        aimDir = lead.normalized;
-
-                        // Instant snap-shot 30mm GSh-30-1 + close-range PL-10/R-73 finish!
-                        float ang = Vector3.Angle(_ac.transform.forward, aimDir);
-                        if (d < 1600f && ang < 10.5f && now - _lastBossGunBurstTime >= 0.08f)
-                            Fire30mmAt(_cobraTarget, now);
-                        if (d > 380f && d < 5000f && ang < 65f && now - _lastWsoLaunchTime >= 0.45f)
-                        {
-                            var st = PickBestAirToAirStation(d, forMcm: false);
-                            if (st != null)
-                            {
-                                try { st.LaunchMount(_ac, _cobraTarget, _cobraTarget.GlobalPosition()); _lastWsoLaunchTime = now; } catch { }
-                            }
-                        }
-                    }
-                }
-
-                Vector3 curFwd = _ac.transform.forward;
-                Vector3 ax = Vector3.Cross(curFwd, aimDir);
-                if (ax.sqrMagnitude > 1e-5f)
-                {
-                    float errRad = Vector3.Angle(curFwd, aimDir) * Mathf.Deg2Rad;
-                    rb.angularVelocity = Vector3.Lerp(rb.angularVelocity, ax.normalized * Mathf.Min(errRad * 5.0f, 3.4f), Mathf.Clamp01(dt * 10f));
-                }
-                // Rapid WS-15 post-Cobra energy recovery surge!
-                if (spd < 240f) rb.AddForce(_ac.transform.forward * 48f, ForceMode.Acceleration);
-            }
-            return true;
         }
 
         private static bool IsAirToAirMissileStation(WeaponStation ws)
@@ -1851,116 +1704,6 @@ namespace J16Compat035
             return best;
         }
 
-        private void ApplyBossTvcSuperManeuver(float dt, Missile urgentThreat, float threatDist)
-        {
-            if (!IsBossCheatActive(J16Compat035Plugin.AiEnableTvcSuperManeuver)) return;
-            var rb = _ac.rb;
-            if (rb == null || _ac.gearState != LandingGear.GearState.LockedRetracted) return;
-            Vector3 vel = rb.linearVelocity;
-            float spd = vel.magnitude;
-            if (spd < 55f) return;
-
-            Vector3 desiredDir = Vector3.zero;
-            bool highUrgency = false;
-
-            if (_ac.radarAlt < 340f && vel.y < -8f)
-            {
-                Vector3 horiz = new Vector3(_ac.transform.forward.x, 0f, _ac.transform.forward.z);
-                if (horiz.sqrMagnitude < 0.01f) horiz = Vector3.forward;
-                desiredDir = (horiz.normalized + Vector3.up * 0.58f).normalized;
-                highUrgency = true;
-            }
-            else if (urgentThreat != null && threatDist < 2600f)
-            {
-                Vector3 toM = (urgentThreat.GlobalPosition() - _ac.GlobalPosition()).normalized;
-                Vector3 beam = Vector3.Cross(Vector3.up, new Vector3(toM.x, 0f, toM.z));
-                if (beam.sqrMagnitude < 0.05f) beam = _ac.transform.right;
-                beam.Normalize();
-                if (Vector3.Dot(beam, _ac.transform.forward) < 0f) beam = -beam;
-                float vert = _ac.radarAlt < 700f ? +0.46f : (threatDist < 1000f ? -0.38f : -0.18f);
-                desiredDir = (beam + Vector3.up * vert).normalized;
-                highUrgency = true;
-            }
-            else if (_hasStandoffBreakoff && Time.time < _standoffBreakoffUntil)
-            {
-                // Smart SEAD/Anti-Ship standoff break-off away from enemy SAM/CIWS envelope!
-                Vector3 away = _ac.GlobalPosition().AsVector3() - _standoffThreatPos;
-                away.y = 0f;
-                if (away.sqrMagnitude > 1f)
-                {
-                    desiredDir = (away.normalized + Vector3.up * (_ac.radarAlt < 4500f ? 0.25f : 0.05f)).normalized;
-                    highUrgency = false;
-                }
-            }
-            else if (_hostileCache.Count > 0 && _hostileCache[0] != null && !_hostileCache[0].disabled)
-            {
-                var bandit = _hostileCache[0];
-                Vector3 rel = bandit.GlobalPosition() - _ac.GlobalPosition();
-                float dist = rel.magnitude;
-                if (dist < 28000f)
-                {
-                    Vector3 lead = rel;
-                    if (bandit.rb != null && dist < 6000f)
-                        lead += (bandit.rb.linearVelocity - vel) * Mathf.Clamp(dist / 780f, 0.2f, 2.2f);
-                    desiredDir = lead.normalized;
-                    highUrgency = dist < 7500f;
-                }
-            }
-
-            if (desiredDir.sqrMagnitude < 0.1f) return;
-            ActiveCombatManeuver = true;
-
-            if (_ac.radarAlt < 580f && desiredDir.y < -0.12f)
-                desiredDir = new Vector3(desiredDir.x, -0.08f, desiredDir.z).normalized;
-
-            float cfgMaxG = J16Compat035Plugin.AiTvcMaxG != null
-                ? Mathf.Clamp(J16Compat035Plugin.AiTvcMaxG.Value, 9.0f, 24.0f)
-                : 19.5f;
-
-            Vector3 curFwd = _ac.transform.forward;
-            float angleErrDeg = Vector3.Angle(curFwd, desiredDir);
-            if (angleErrDeg > 1.8f)
-            {
-                Vector3 turnAxis = Vector3.Cross(curFwd, desiredDir);
-                if (turnAxis.sqrMagnitude > 1e-5f)
-                {
-                    turnAxis.Normalize();
-                    float maxRate = highUrgency ? Mathf.Lerp(2.0f, 3.3f, Mathf.InverseLerp(10f, 20f, cfgMaxG)) : 2.10f;
-                    float targetRate = Mathf.Min(angleErrDeg * Mathf.Deg2Rad * 4.5f, maxRate);
-                    Vector3 desiredAngVel = turnAxis * targetRate;
-                    Vector3 targetUp = Vector3.Cross(turnAxis, curFwd).normalized;
-                    if (Vector3.Dot(targetUp, Vector3.up) < -0.2f && !highUrgency) targetUp = Vector3.up;
-                    float bankErr = Vector3.SignedAngle(_ac.transform.up, targetUp, curFwd) * Mathf.Deg2Rad;
-                    desiredAngVel += curFwd * Mathf.Clamp(bankErr * 4.8f, -5.8f, 5.8f);
-
-                    float blend = Mathf.Clamp01(dt * (highUrgency ? 9.5f : 5.2f));
-                    rb.angularVelocity = Vector3.Lerp(rb.angularVelocity, desiredAngVel, blend);
-                }
-
-                Vector3 velDir = vel / spd;
-                Vector3 vCross = Vector3.Cross(velDir, desiredDir);
-                if (vCross.sqrMagnitude > 1e-5f)
-                {
-                    Vector3 latDir = Vector3.Cross(vCross.normalized, velDir).normalized;
-                    float maxG = highUrgency ? cfgMaxG : Mathf.Min(cfgMaxG * 0.72f, 13.5f);
-                    float gForce = Mathf.Clamp(angleErrDeg / 18f, 0.18f, 1.0f) * maxG * 9.81f;
-                    rb.AddForce(latDir * gForce, ForceMode.Acceleration);
-                }
-            }
-
-            float minCombatSpd = highUrgency ? 275f : 310f;
-            float maxBossSpd   = 470f;
-            if (spd < minCombatSpd)
-            {
-                float boostAccel = Mathf.Clamp((minCombatSpd - spd) * 0.58f, 12f, 56f);
-                rb.AddForce(curFwd * boostAccel, ForceMode.Acceleration);
-            }
-            else if (spd < maxBossSpd && angleErrDeg > 20f)
-            {
-                rb.AddForce(curFwd * 24f, ForceMode.Acceleration);
-            }
-        }
-
         private void FixedUpdate()
         {
             ActiveCombatManeuver = false;
@@ -1968,31 +1711,30 @@ namespace J16Compat035
             int tier = GetAiTierLevel();
             if (tier >= 2) { _ac.skill = 1.0f; _ac.bravery = 1.0f; }
 
-            // Zero-CFIT Terrain Anti-Crash Guard (all tiers!)
-            if (_ac.gearState == LandingGear.GearState.LockedRetracted && _ac.speed > 75f && _ac.radarAlt < 260f)
+            // Gentle Zero-CFIT Terrain Anti-Crash Guard (no violent over-G pull!)
+            if (_ac.gearState == LandingGear.GearState.LockedRetracted && _ac.speed > 75f && _ac.radarAlt < 240f)
             {
                 float sinkRate = -_ac.rb.linearVelocity.y;
-                float tImpact = sinkRate > 8f ? (_ac.radarAlt / sinkRate) : 99f;
-                if (tImpact < 2.3f || (_ac.radarAlt < 75f && sinkRate > 12f))
+                float tImpact = sinkRate > 10f ? (_ac.radarAlt / sinkRate) : 99f;
+                if (tImpact < 2.2f || (_ac.radarAlt < 75f && sinkRate > 12f))
                 {
                     var inp = _ac.GetInputs();
                     if (inp != null)
                     {
                         float bankRight = -_ac.transform.right.y;
-                        inp.roll = Mathf.Clamp(-bankRight * 2.2f, -1f, 1f);
-                        inp.pitch = -0.92f;
+                        inp.roll = Mathf.Clamp(-bankRight * 1.8f, -0.75f, 0.75f);
+                        inp.pitch = -0.68f;
                         inp.throttle = 1.0f;
                         inp.brake = 0f;
                     }
                 }
             }
 
-            // Tier 2 (ApexAce) & Tier 3 (GodBoss) Tactical Brain (Cobra, WSO SEAD/Strike, Zero-Overkill, MCM!)
+            // Tier 2 (ApexAce) & Tier 3 (GodBoss) Tactical Brain (WSO Air/SEAD/Strike, Zero-Overkill, MCM, DRFM — pure stable aerodynamics!)
             if (tier >= 2 && !ShouldYieldForRefuelOrLanding())
             {
-                float dt = Mathf.Max(Time.fixedDeltaTime, 0.005f);
                 float now = Time.time;
-                // v15.13 Perf: throttle heavy tactical scanning/WSO loops to 10 Hz (0.10s) while keeping 50 Hz physics smooth!
+                // v15.13 Perf: throttle heavy tactical scanning/WSO loops to 10 Hz (0.10s)
                 if (now >= _nextTacticalBrainTime)
                 {
                     _nextTacticalBrainTime = now + 0.10f;
@@ -2014,10 +1756,6 @@ namespace J16Compat035
                     _cachedThreatDist = Vector3.Distance(_ac.GlobalPosition().AsVector3(), _cachedThreat.GlobalPosition().AsVector3());
                     RunBossDrfmDefense(_cachedThreat, _cachedThreatDist, _cachedThreatTti);
                 }
-
-                // True WVR Pugachev's Cobra Reversal takes priority when a bandit chases our 6 o'clock!
-                if (!TryTriggerAndRunCobraReversal(dt, _cachedThreat, _cachedThreatDist))
-                    ApplyBossTvcSuperManeuver(dt, _cachedThreat, _cachedThreatDist);
             }
         }
     }
@@ -2159,6 +1897,70 @@ namespace J16Compat035
             catch { }
         }
 
+        // Hook 1b: v15.20 AI J-16 Taxi Speed & WS-15 Thrust Tamer (prevents 224 kN dry WS-15 from blasting off taxiway turns!)
+        [HarmonyPatch(typeof(AIPilotTaxiState), "FixedUpdateState")]
+        [HarmonyPostfix]
+        private static void OnAiTaxiFixedUpdatePostfix(AIPilotTaxiState __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                var ac = J16Compat035Plugin.GetField<Aircraft>(__instance, "aircraft");
+                if (ac == null || ac.disabled || ac.definition == null || ac.definition.jsonKey != J16Compat035Plugin.AircraftKey) return;
+                if (ac.Player != null) return;
+                var inp = J16Compat035Plugin.GetField<ControlInputs>(__instance, "controlInputs");
+                if (inp == null) return;
+
+                // Twin WS-15s deliver 224 kN dry (1.6x KR-67)! Cap taxi throttle cleanly so turns stay dead-stable!
+                float spd = ac.speed;
+                bool sharpTurn = Mathf.Abs(inp.yaw) > 0.28f;
+                float maxTaxiSpd = sharpTurn ? 6.5f : 11.5f;
+                float maxThr = spd < 2.5f ? 0.34f : (sharpTurn ? 0.16f : 0.24f);
+                if (inp.throttle > maxThr) inp.throttle = maxThr;
+                if (spd > maxTaxiSpd)
+                {
+                    inp.throttle = 0f;
+                    inp.brake = Mathf.Clamp01(Mathf.Max(inp.brake, (spd - maxTaxiSpd) * 0.22f));
+                }
+                inp.pitch = 0f;
+            }
+            catch { }
+        }
+
+        // Hook 1c: v15.20 AI J-16 Takeoff Roll & Climbout Stabilizer
+        //   * Prevents premature 47 m/s rotation, runway sway, or wing-drop stall right after liftoff!
+        [HarmonyPatch(typeof(AIPilotTakeoffState), "FixedUpdateState")]
+        [HarmonyPostfix]
+        private static void OnAiTakeoffFixedUpdatePostfix(AIPilotTakeoffState __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                var ac = J16Compat035Plugin.GetField<Aircraft>(__instance, "aircraft");
+                if (ac == null || ac.disabled || ac.rb == null || ac.definition == null || ac.definition.jsonKey != J16Compat035Plugin.AircraftKey) return;
+                if (ac.Player != null) return;
+                var inp = J16Compat035Plugin.GetField<ControlInputs>(__instance, "controlInputs");
+                if (inp == null) return;
+
+                bool startedRun = J16Compat035Plugin.GetField<bool>(__instance, "startedTakeoffRun");
+                float spd = ac.rb.linearVelocity.magnitude;
+                if (!startedRun)
+                {
+                    // Aligning onto runway threshold: tame WS-15 thrust so AI doesn't overshoot the centerline!
+                    if (inp.throttle > 0.30f) inp.throttle = 0.30f;
+                    if (spd > 9.0f) { inp.throttle = 0f; inp.brake = Mathf.Max(inp.brake, 0.35f); }
+                    inp.pitch = 0f;
+                    return;
+                }
+
+                // Active takeoff roll & initial climbout (< 75 m AGL): full AB thrust, zero brake!
+                //   v15.21: Pitch/roll/yaw attitude tracking is handled exclusively in OnFlyByWireFilter (single-layer, zero FBW conflict!).
+                inp.throttle = 1.0f;
+                inp.brake = 0f;
+            }
+            catch { }
+        }
+
         // Hook 2: J-16 Apex Ace AI — Instant 0.22s Missile Reflexes + Smart IR/Radar Countermeasures
         [HarmonyPatch(typeof(AIPilotCombatModes), "ChooseEvadeMode")]
         [HarmonyPostfix]
@@ -2183,7 +1985,7 @@ namespace J16Compat035
             catch { }
         }
 
-        // Hook 3: J-16 Apex Ace AI — True 90° Doppler Notch + Dive-to-Clutter + <3.2s Terminal Kinematic Defeat + RadarJammer!
+        // Hook 3: J-16 Apex Ace AI — Clean 90° Doppler Notch + RadarJammer + Chaff (pure stable aerodynamics!)
         [HarmonyPatch(typeof(AIPilotCombatModes), "EvadeModeRadar")]
         [HarmonyPostfix]
         private static void OnAiEvadeModeRadarPostfix(AIPilotCombatModes __instance, ref GlobalPosition evadeDestination)
@@ -2195,13 +1997,11 @@ namespace J16Compat035
                 if (!J16ApexAceAiController.IsEligibleAiJ16(ac)) return;
                 var ctrl = ac.GetComponent<J16ApexAceAiController>();
                 if (ctrl == null) return;
-                int tier = J16ApexAceAiController.GetAiTierLevel();
                 ctrl.ActiveCombatManeuver = true;
 
-                // Ensure full afterburner during radar beam/notch for maximum lateral G & crossing velocity!
                 var inp = J16Compat035Plugin.GetField<ControlInputs>(__instance, "controlInputs");
                 if (inp != null) { inp.throttle = 1.0f; inp.brake = 0f; }
-                J16Compat035Plugin.SetField(__instance, "aimEffort", 1.0f);
+                J16Compat035Plugin.SetField(__instance, "aimEffort", 0.80f);
 
                 var mws = ac.GetMissileWarningSystem();
                 Missile m = null;
@@ -2212,23 +2012,15 @@ namespace J16Compat035
                     float closingSpd = Mathf.Max(m.speed + ac.speed * 0.35f, 350f);
                     float tti = dist / closingSpd;
 
-                    // Compute exact 3D 90-deg perpendicular Doppler Notch vector!
+                    // Compute smooth 90-deg horizontal Doppler Notch vector (no violent high-G snap pulls!)
                     Vector3 flatDir = new Vector3(toMissile.x, 0f, toMissile.z);
                     if (flatDir.sqrMagnitude < 1f) flatDir = ac.transform.forward;
                     flatDir.Normalize();
                     Vector3 beamR = Vector3.Cross(Vector3.up, flatDir).normalized;
                     Vector3 beam = Vector3.Dot(beamR, ac.transform.forward) >= 0f ? beamR : -beamR;
 
-                    // Dive cleanly into ground clutter when above 650m (zero Doppler return!), stay level-safe below 380m!
-                    float diveBias = ac.radarAlt > 900f ? -0.34f : (ac.radarAlt > 480f ? -0.16f : +0.10f);
+                    float diveBias = ac.radarAlt > 900f ? -0.22f : (ac.radarAlt > 480f ? -0.08f : +0.04f);
                     Vector3 notchDir = (beam + Vector3.up * diveBias).normalized;
-
-                    // Terminal kinematic defeat (< 3.2s to impact): violent orthogonal high-G oblique break pull!
-                    if (tier >= 2 && tti < 3.2f)
-                    {
-                        float pullUp = ac.radarAlt < 900f ? +0.62f : -0.45f;
-                        notchDir = (beam * 0.78f + Vector3.up * pullUp - flatDir * 0.25f).normalized;
-                    }
 
                     evadeDestination = ac.GlobalPosition() + notchDir * 3200f;
                     J16Compat035Plugin.SetField(__instance, "missileEvadeVector", notchDir);
@@ -2268,7 +2060,7 @@ namespace J16Compat035
                 ctrl.ActiveCombatManeuver = true;
 
                 var inp = J16Compat035Plugin.GetField<ControlInputs>(__instance, "controlInputs");
-                J16Compat035Plugin.SetField(__instance, "aimEffort", 1.0f);
+                J16Compat035Plugin.SetField(__instance, "aimEffort", 0.78f);
 
                 // Chop WS-15 afterburner to idle (0.10) for 1.8s when energy allows (>130 m/s) while popping flares!
                 if (ac.speed > 125f && ac.radarAlt > 140f)
@@ -2316,21 +2108,29 @@ namespace J16Compat035
                 float dist     = J16Compat035Plugin.GetField<float>(__instance, "targetDist");
                 var inp        = J16Compat035Plugin.GetField<ControlInputs>(__instance, "controlInputs");
 
+                // v15.21: Prevent stale stratosphere targetHeight from sticking across NoTarget / BreakOff modes!
+                float curTH0 = J16Compat035Plugin.GetField<float>(__instance, "targetHeight");
+                if (curTH0 > 4000f)
+                    J16Compat035Plugin.SetField(__instance, "targetHeight", 3800f);
+
                 if (evadeMode != 0 || target == null) return;
 
                 ctrl.ActiveCombatManeuver = true;
                 bool targetIsAircraft = target is Aircraft;
 
-                // L2a: High-Mach BVR Energy Supremacy (7,800 - 10,200 m loft when closing > 14 km on air targets!)
-                if (targetIsAircraft && (attackMode == 0 || attackMode == 9) && dist > 14000f)
+                // L2a: v15.21 Tactical BVR Energy Advantage (target alt + 500..1100 m, capped 1,200..3,800 m — NO 8-10 km space climb!)
+                if (targetIsAircraft && (attackMode == 0 || attackMode == 9) && dist > 14000f && ac.speed > 165f && ac.radarAlt > 220f)
                 {
-                    float loftAlt = tier >= 2 ? Mathf.Clamp(7800f + (dist - 14000f) * 0.08f, 7800f, 10200f) : 6800f;
+                    float tgtAlt = Mathf.Clamp(target.radarAlt, 300f, 3400f);
+                    float adv = tier >= 2 ? Mathf.Lerp(500f, 1100f, Mathf.InverseLerp(14000f, 32000f, dist)) : 450f;
+                    float loftAlt = Mathf.Clamp(tgtAlt + adv, 1200f, tier >= 2 ? 3800f : 2800f);
                     float curTH = J16Compat035Plugin.GetField<float>(__instance, "targetHeight");
-                    if (curTH < loftAlt) J16Compat035Plugin.SetField(__instance, "targetHeight", loftAlt);
+                    if (curTH < loftAlt || curTH > loftAlt + 400f)
+                        J16Compat035Plugin.SetField(__instance, "targetHeight", loftAlt);
                     if (inp != null) { inp.throttle = 1.0f; inp.brake = 0f; }
                 }
 
-                // L2b: Post-Launch F-Pole Crank (46 deg lateral offset for 9s after BVR missile launch!)
+                // L2b: Post-Launch F-Pole Crank (46 deg lateral offset for 9s after BVR missile launch at tactical altitude!)
                 float lastFired = J16Compat035Plugin.GetField<float>(__instance, "lastFiredTime");
                 float sinceFire = Time.time - lastFired;
                 if (tier >= 2 && targetIsAircraft && attackMode == 9 && dist > 11000f && sinceFire > 1.2f && sinceFire < 9.0f)
@@ -2345,9 +2145,10 @@ namespace J16Compat035
                     if (toTgt.sqrMagnitude > 100f)
                     {
                         Vector3 crankDir = Quaternion.Euler(0f, 46f * ctrl.CrankSign, 0f) * toTgt.normalized;
-                        // Keep altitude high & speed Mach 1.5+ during crank!
+                        // Hold tactical combat altitude (1,400..3,600 m) instead of forcing a 7,200 m climb!
                         GlobalPosition crankDest = ac.GlobalPosition() + crankDir * Mathf.Min(dist * 0.85f, 18000f);
-                        crankDest.y = Mathf.Max(crankDest.y, 7200f);
+                        float crankMinY = Mathf.Clamp(Mathf.Max(target.GlobalPosition().y + 300f, 1400f), 1400f, 2600f);
+                        crankDest.y = Mathf.Clamp(ac.GlobalPosition().y, crankMinY, 3600f);
                         J16Compat035Plugin.SetField(__instance, "destination", crankDest);
                         if (inp != null) inp.throttle = 1.0f;
                     }
@@ -2361,10 +2162,10 @@ namespace J16Compat035
                     J16Compat035Plugin.SetField(__instance, "lastFiredTime", Time.time - 11.5f);
                 }
 
-                // L5: WVR Dogfight Corner-Speed Energy Manager + Anti-Overshoot Dorsal Airbrake + Max Turn Effort!
+                // L5: WVR Dogfight Smooth Energy Manager + Anti-Overshoot Dorsal Airbrake
                 if (targetIsAircraft && dist < 4800f)
                 {
-                    J16Compat035Plugin.SetField(__instance, "aimEffort", 1.0f);
+                    J16Compat035Plugin.SetField(__instance, "aimEffort", 0.78f);
                     if (inp != null)
                     {
                         float spd = ac.speed;

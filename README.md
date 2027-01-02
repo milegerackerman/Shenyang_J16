@@ -4,11 +4,11 @@
 [![Blueprinter](https://img.shields.io/badge/Blueprinter-2.2.2-2ea44f)](#installation--安装说明)
 [![RefuelPortV1](https://img.shields.io/badge/Aerial%20Refueling-C--31F%20%2F%20ERS%20RefuelPortV1-6f42c1)](#5-retractable-aerial-refueling-probe--cockpit-voice-alerts--伸缩受油管与语音告警)
 [![BetterWeather](https://img.shields.io/badge/Better%20Weather-CanopyRain%20Compat-1f6feb)](#1-modern-sculpted-tandem-3d-cockpit--zero-occlusion-optics--现代双座-3d-座舱与零遮挡航电)
-[![Release](https://img.shields.io/badge/Release-J16__1.6.0-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
+[![Release](https://img.shields.io/badge/Release-J16__1.6.1-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
 
 Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole strike fighter mod for **Nuclear Option 0.35**, featuring a 34-part physical breakup airframe with double-sided 3D aviation internals & KLJ-7A AESA radar bay, a modern sculpted tandem 3D cockpit with AVIC boot sequence, live dual MFDs, native 0.35.4 HMD Weapons/Countermeasures support, real gaze-culled rear-view mirrors, Better Weather canopy rain/frost/icing compatibility, and zero-occlusion EOTS optics, 8× 4K PBR liveries with matching damage maps, twin WS-15 turbofans with idle-convergent articulated nozzle iris petals, vanilla-first FS-20 style airflow & supersonic vapor cones + silky curved LERX vortices, fully automatic **PTK-10-2 twin cruciform landing drag chute** with real split-cone 4K-painted tail-sting bay doors, custom Flanker C* FLCS with Pugachev's Cobra authority, authentic 30 mm GSh-30-1 autocannon, 120 countermeasures, 12 conformal stations with deterministic vanilla-mirrored 3rd-party weapon pack compatibility & flush auto-hiding wingtip rails, a 2-stage telescoping refueling probe (`RefuelPortV1`), bilingual PLAAF cockpit voice warnings, comprehensive CPU/GPU performance presets, and a deeply configurable multi-ship Ace / Boss AI system.
 
-面向 **Nuclear Option 0.35** 的高完成度 **沈阳歼-16（J-16 Block-II）双座重型多用途战斗轰炸机** 旗舰 Mod：对标原版 KR-67 的 34 部件真物理解体与双面 3D 航空内构（含 KLJ-7A 有源相控阵雷达舱与 WS-15 发动机舱）、现代全立体双座 3D 座舱（AVIC 开机动画、双 MFD 军规显控、原生 0.35.4 HMD 武器/干扰弹显示、实景后视镜与 Better Weather 座舱雨滴霜雾原生软兼容、零遮挡光电瞄准视角）、8 套 4K PBR 写实涂装与配套战损贴图、双发 WS-15 峨眉动力与慢车收缩可动收敛片、原版 FS-20 级写实翼尖涡/跨音速/超音速机翼水汽与丝滑贴体边条涡、全自动 **PTK-10-2 双联十字减速伞**（实时切割 4K 涂装尾椎双开伞舱门）、自研侧卫数字 C* 飞控与平飞普加乔夫眼镜蛇机动、30mm GSh-30-1 航炮、120 发干扰弹（陆基纯正构型）、原版战机镜像挂载引擎与零缝隙翼尖挂架、两级伸缩空中加油探管（原生适配 C-31F / ERS）、中英双语智能语音告警、全链路 CPU/GPU 性能优化档位，以及支持多机去重 / WSO 反辐射反舰 / 眼镜蛇反杀 / 对弹拦截（MCM）与全项可调开关的专属 J-16 王牌 AI。
+面向 **Nuclear Option 0.35** 的高完成度 **沈阳歼-16（J-16 Block-II）双座重型多用途战斗轰炸机** 旗舰 Mod：对标原版 KR-67 的 34 部件真物理解体与双面 3D 航空内构（含 KLJ-7A 有源相控阵雷达舱与 WS-15 发动机舱）、现代全立体双座 3D 座舱（AVIC 开机动画、双 MFD 军规显控、原生 0.35.4 HMD 武器/干扰弹显示、实景后视镜与 Better Weather 座舱雨滴霜雾原生软兼容、零遮挡光电瞄准视角）、8 套 4K PBR 写实涂装与配套战损贴图、双发 WS-15 峨眉动力与慢车收缩可动收敛片、原版 FS-20 级写实翼尖涡/跨音速/超音速机翼水汽与丝滑贴体边条涡、全自动 **PTK-10-2 双联十字减速伞**（实时切割 4K 涂装尾椎双开伞舱门）、自研侧卫数字 C* 飞控与平飞普加乔夫眼镜蛇机动、30mm GSh-30-1 航炮、120 发干扰弹（陆基纯正构型）、原版战机镜像挂载引擎与零缝隙翼尖挂架、两级伸缩空中加油探管（原生适配 C-31F / ERS）、中英双语智能语音告警、全链路 CPU/GPU 性能优化档位，以及支持多机去重 / WSO 反辐射反舰 / 对弹拦截（MCM）与全项可调开关的稳定专属 J-16 王牌 AI。
 
 ---
 
@@ -72,11 +72,11 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 - **RefuelPortV1 Standard Compliance**: 2-stage mechanical flush-stowed telescoping refueling probe (`J16_RefuelDoor_Hinge` → `J16_RefuelProbe_Hinge` → `J16_RefuelProbe_Telescope`) with night inspection spotlight; natively supported by **C-31F (1.10.0+)** and **ERS (1.6.0+)** for both Player and AI aerial refueling, plus manual `F8` toggle.
 - **Switchable Bilingual Cockpit Voice Warnings — Chinese (Gemini Catgirl) & English Tactical Voice (`v15.1`)**: 14 embedded studio radio-EQ Chinese alerts + 14 embedded NATO/USAF-style English alerts with **live mid-flight `F10` switching** (`[CockpitVoice] VoiceLanguage` / `VoiceLanguageSwitchKey`), **edge-triggered radar-lock detection** (silent during continuous lock; only announces new lock / new emitter), **per-missile ID deduplication**, hysteresis-latched Over-G / High-AoA, configurable cooldowns, separate `EnableRadarLockVoice` switch, and optional in-flight mute hotkey.
 
-### 6. Exclusive J-16 Ace / Boss AI with Fine-Grained Switches (`v14.3`) / 专属王牌 AI 与精细可调开关
+### 6. Exclusive J-16 Ace / Boss AI with Fine-Grained Switches (`v1.6.1`) / 专属稳定王牌 AI 与精细可调开关
+- **Clean Taxi/Takeoff, Tactical BVR Envelope & Pure Real Aerodynamics (`v1.6.1`)**: Balanced 5-preset PLAAF `StandardLoadouts` (`21–25.5 t`), WS-15 taxi thrust tamer, single-layer `+9.5°–12.5°` takeoff climbout stabilization, target-relative tactical BVR altitude (`1,200–3,800 m` instead of blind 8–10 km climbs), and clean vanilla KR-67 aerodynamics (`8.5G / 23° AoA` — all unstable high-G physics overrides & AI Cobra self-ejections removed!).
 - **Multi-Ship Flight Zero-Overkill & Drag-and-Bag**: Squadron-wide `FactionHQ` target & MCM assignment deduplication + automatic wingman six-saver priority.
-- **Rear-WSO Standoff SEAD / Anti-Ship / Precision Strike**: Prioritizes SAM radars (`ARM1 / YJ-91 / Kh-31`) → enemy warships (`YJ-12 / YJ-18 / AShM`) → ground armor from safe 14–52 km standoff ranges, followed by automatic standoff break-off.
-- **WVR Pugachev's Cobra Reversal**: Triggers an 82° pitch-up airbraking Cobra when a bandit closes on J-16's 6 o'clock (`< 1.38 km`), forcing an overshoot before snapping nose-down for a 30 mm + PL-10/R-73 counter-kill.
-- **Active MCM Interception & 16 Config Switches**: Real Missile-Counter-Missile interception + 30 mm CIWS point defense, plus 16 independent `[AI]`, `[AI_Features]`, and `[AI_Tuning]` toggles in `BepInEx\config\com.j16.compat035.cfg` so you can freely switch between **Hardcore Fair Ace (`ApexAce`)** and **Ace Combat Boss (`GodBoss`)** — or toggle individual features like `EnableInFlightAmmoReload`, `EnableInfiniteFlares`, `TvcMaxG`, `DrfmSpoofChance`, and `BossDamageMultiplier`.
+- **Rear-WSO Standoff SEAD / Anti-Ship / Precision Strike**: Prioritizes SAM radars (`ARM1 / YJ-91 / Kh-31`) → enemy warships (`YJ-12 / YJ-18 / AShM`) → ground armor from safe 14–52 km standoff ranges.
+- **Active MCM Interception & Configurable Switches**: Real Missile-Counter-Missile interception + 30 mm CIWS point defense, smooth 90° Doppler notch + DRFM radar jammer + IR AB-chop/flares, plus independent `[AI]`, `[AI_Features]`, and `[AI_Tuning]` toggles in `BepInEx\config\com.j16.compat035.cfg` so you can freely switch between **Hardcore Fair Ace (`ApexAce`)** and **Ace Combat Boss (`GodBoss`)** — or toggle individual features like `EnableInFlightAmmoReload`, `EnableInfiniteFlares`, `DrfmSpoofChance`, and `BossDamageMultiplier`.
 
 ---
 
@@ -89,7 +89,7 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 4. *(Optional / 可选)* `Better Weather (CanopyRain)`, `ErogeWeaponPack`, `AryxWeaponsPack`, `C-31F Tanker` / `ERS` — automatically detected if installed; none required.
 
 ### Install Steps / 安装步骤
-1. Download **`Shenyang_J16_1.6.0.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
+1. Download **`Shenyang_J16_1.6.1.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
 2. Extract both files into your game's `BepInEx\plugins\` folder:
    ```text
    <Nuclear Option>\BepInEx\plugins\
@@ -110,10 +110,8 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 | `[AI]` | `AiScope` | `All` | `All` / `FriendlyOnly` / `EnemyOnly` |
 | `[AI_Features]` | `EnableFlightZeroOverkill` | `true` | Multi-ship target & MCM dedup + Drag & Bag wingman rescue |
 | `[AI_Features]` | `EnableWsoStrikeAndSead` | `true` | Rear-WSO SEAD / Anti-Ship / standoff precision strike |
-| `[AI_Features]` | `EnableCobraReversal` | `true` | WVR 82° Pugachev's Cobra overshoot counter-kill |
 | `[AI_Features]` | `EnableMcmInterception` | `true` | Active Missile-Counter-Missile (MCM) + 30 mm CIWS |
 | `[AI_Features]` | `EnableInFlightAmmoReload` | `true` | `[Cheat]` In-flight tactical ammo reload (set `false` for finite ammo) |
-| `[AI_Features]` | `EnableTvcSuperManeuver` | `true` | `[Cheat]` 3D TVC snap turns (`TvcMaxG = 19.5`) |
 | `[AI_Features]` | `EnableInfiniteFlares` | `true` | `[Cheat]` Auto-replenish countermeasures |
 | `[AI_Features]` | `EnableMissileEccmBoost` | `true` | `[Cheat]` Missile turn/thrust & KLJ-7A ECCM re-lock boost |
 | `[AI_Tuning]` | `DrfmSpoofChance` / `BossDamageMultiplier` | `0.92` / `0.22` | Set `0.0` / `1.0` for stock missile defense & vanilla durability |

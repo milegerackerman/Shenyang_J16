@@ -34,13 +34,10 @@ namespace J16Compat035
         internal static ConfigEntry<string> AiScope;
         internal static ConfigEntry<bool> AiEnableFlightZeroOverkill;
         internal static ConfigEntry<bool> AiEnableWsoStrikeAndSead;
-        internal static ConfigEntry<bool> AiEnableCobraReversal;
         internal static ConfigEntry<bool> AiEnableMcmInterception;
-        internal static ConfigEntry<bool> AiEnableTvcSuperManeuver;
         internal static ConfigEntry<bool> AiEnableInFlightAmmoReload;
         internal static ConfigEntry<bool> AiEnableInfiniteFlares;
         internal static ConfigEntry<bool> AiEnableMissileEccmBoost;
-        internal static ConfigEntry<float> AiTvcMaxG;
         internal static ConfigEntry<float> AiDrfmSpoofChance;
         internal static ConfigEntry<float> AiBossDamageMultiplier;
         internal static ConfigEntry<float> AiMissileEccmRelockChance;
@@ -105,12 +102,8 @@ namespace J16Compat035
                 "Multi-ship J-16 flight shares target assignments to avoid overkill + wingman Drag & Bag six-saver.");
             AiEnableWsoStrikeAndSead = Config.Bind("AI_Features", "EnableWsoStrikeAndSead", true,
                 "Rear-WSO intelligent standoff SEAD (SAM radars first), Anti-Ship (YJ-12/YJ-18/AShM), and precision ground strike.");
-            AiEnableCobraReversal = Config.Bind("AI_Features", "EnableCobraReversal", true,
-                "WVR Pugachev's Cobra 82-deg overshoot reversal + 30mm/AAM counter-kill when a bandit chases J-16's 6 o'clock.");
             AiEnableMcmInterception = Config.Bind("AI_Features", "EnableMcmInterception", true,
                 "Active Missile-Counter-Missile (MCM) interception + 30mm CIWS point defense against incoming enemy missiles.");
-            AiEnableTvcSuperManeuver = Config.Bind("AI_Features", "EnableTvcSuperManeuver", true,
-                "[Cheat Switch] 3D thrust-vectoring Mihaly snap turns + zero-energy-bleed WS-15 sustainer (GodBoss tier).");
             AiEnableInFlightAmmoReload = Config.Bind("AI_Features", "EnableInFlightAmmoReload", true,
                 "[Cheat Switch] Tactical in-flight missile/gun station reload after cooldown (set false for strict finite ammo!).");
             AiEnableInfiniteFlares = Config.Bind("AI_Features", "EnableInfiniteFlares", true,
@@ -118,8 +111,6 @@ namespace J16Compat035
             AiEnableMissileEccmBoost = Config.Bind("AI_Features", "EnableMissileEccmBoost", true,
                 "[Cheat Switch] Boost AI J-16 launched missile turn/thrust kinematics & KLJ-7A datalink anti-flare ECCM re-lock.");
 
-            AiTvcMaxG = Config.Bind("AI_Tuning", "TvcMaxG", 19.5f,
-                "Maximum centripetal G-force for 3D TVC super-maneuvers (range 9.0 - 24.0; default 19.5G).");
             AiDrfmSpoofChance = Config.Bind("AI_Tuning", "DrfmSpoofChance", 0.92f,
                 "Probability (0.00 - 0.98) of terminal KLJ-7A DRFM missile seeker spoof/deflection (set 0.0 to disable!).");
             AiBossDamageMultiplier = Config.Bind("AI_Tuning", "BossDamageMultiplier", 0.22f,
@@ -185,7 +176,7 @@ namespace J16Compat035
                 J16BetterWeatherCompat.TryInstall(harmony);
                 StartCoroutine(DelayedEnsurePatch());
                 StartCoroutine(DelayedWeaponPackSync());
-                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.19 initialized (Perf={PerformancePreset.Value}, Mirror={EnableRealRearviewMirror.Value}, Chute={EnableDragChute.Value}/Auto+FlightInterlock, FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, HpCompat={HardpointCompatMode.Value}, Flares={FlareAmmoCount.Value}, TailHook=Removed, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, BetterWeather={EnableBetterWeatherCompat.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
+                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.23 initialized (Perf={PerformancePreset.Value}, Mirror={EnableRealRearviewMirror.Value}, Chute={EnableDragChute.Value}/Auto+FlightInterlock, AiTakeoffGuard=ON/SingleLayer, AiBvrAlt=Tactical, AiHighGManeuvers=Removed, FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, HpCompat={HardpointCompatMode.Value}, Flares={FlareAmmoCount.Value}, TailHook=Removed, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, BetterWeather={EnableBetterWeatherCompat.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
             }
             catch (Exception ex)
             {
@@ -717,6 +708,25 @@ namespace J16Compat035
             SanitizeJ16HardpointSets(j16Root);
             ApplyJ16CountermeasureCapacity(j16Root, isPrefab);
 
+            // 8. v15.20 AI Takeoff / Taxi Stability Calibration:
+            //    Restore ControlsFilter.FlyByWire base gains from over-gained 2.5 yaw / 0.65 roll back to clean KR-67 baseline
+            //    (ControlsFilter runs at 0 m/s during AI taxi & takeoff roll; player aircraft still run our full digital C* FLCS!).
+            try
+            {
+                foreach (var cf in j16Root.GetComponentsInChildren<ControlsFilter>(true))
+                {
+                    if (cf == null) continue;
+                    var fbw = GetField<object>(cf, "flyByWire");
+                    if (fbw == null) continue;
+                    SetField(fbw, "yawTightness", 0.95f);
+                    SetField(fbw, "rollTightness", 0.22f);
+                    SetField(fbw, "maxRollAngularVel", 9.0f);
+                    SetField(fbw, "alphaLimiterStrength", 0.08f);
+                    SetField(fbw, "takeoffSpeed", 54f);
+                }
+            }
+            catch { }
+
             if (isPrefab)
                 Log.LogInfo($"[J16Audio] Synced {syncedAc} Aircraft sources, spool={diagSpool}(awake={diagSpoolAwake}), AB={diagAb}(awake={diagAbAwake}).");
         }
@@ -990,6 +1000,18 @@ namespace J16Compat035
                 var wm = prefab.GetComponentInChildren<WeaponManager>(true);
                 if (parms == null || wm == null || wm.hardpointSets == null || wm.hardpointSets.Length < 7) return;
                 int setCount = wm.hardpointSets.Length;
+
+                // v15.20 AI Takeoff / Runway Selection Calibration:
+                //   * takeoffSpeed=82 m/s -> AI rotates at 0.7*82 = 57.4 m/s (207 km/h) instead of stalling at 47.6 m/s!
+                //   * takeoffDistance=1200 m -> matches vanilla KR-67 (prevents heavy J-16 AI using tiny 650m island strips!)
+                //   * spawnOffset.y=2.32 m -> matches KR-67's 2.30m tarmac datum so radarAlt stays 0.00m through ground roll!
+                parms.takeoffSpeed = 82f;
+                parms.takeoffDistance = 1200f;
+                parms.landingSpeed = 76f;
+                parms.approachSpeed = 66f;
+                parms.groundTurningRadius = 18f;
+                j16Def.spawnOffset = new Vector3(0.0f, 2.32f, -1.60f);
+
                 WeaponMount Pick(int setIdx, params string[] keys)
                 {
                     if (setIdx < 0 || setIdx >= wm.hardpointSets.Length) return null;
@@ -1002,48 +1024,64 @@ namespace J16Compat035
                     foreach (var opt in hs.weaponOptions) if (opt != null) return opt;
                     return null;
                 }
-                var gun = Pick(0, "j16_gsh301", "30mm", "gun_27mm", "gun_20mm");
-                var bvr = Pick(1, "AAM4", "AAM2");
-                var mrm = Pick(3, "AAM2", "AAM4");
-                var srm = Pick(5, "AAM3", "AAM1");
-                var tip = Pick(6, "AAM3", "AAM1");
-                var defaultArr = new[] { gun, bvr, bvr, mrm, mrm, srm, tip };
-
-                // Update 0.35.4 DefaultPlayerLoadout cleanly to exact J-16 7 sets (Sets 0..6, no TailHook!)
-                try
+                NuclearOption.SavedMission.Loadout MakeLoadout(params WeaponMount[] arr)
                 {
-                    var defLo = new NuclearOption.SavedMission.Loadout();
-                    var mList = defLo.mounts;
-                    if (mList != null)
+                    var lo = new NuclearOption.SavedMission.Loadout();
+                    var ml = lo.mounts;
+                    if (ml != null)
                     {
-                        mList.Clear();
+                        ml.Clear();
                         for (int i = 0; i < setCount; i++)
                         {
-                            var w = i < defaultArr.Length ? defaultArr[i] : null;
-                            mList.Add(w != null ? new NuclearOption.SavedMission.Loadout.Mount(w) : new NuclearOption.SavedMission.Loadout.Mount());
+                            var w = (arr != null && i < arr.Length) ? arr[i] : null;
+                            ml.Add(w != null ? new NuclearOption.SavedMission.Loadout.Mount(w) : new NuclearOption.SavedMission.Loadout.Mount());
                         }
-                        parms.DefaultPlayerLoadout = defLo;
                     }
+                    return lo;
                 }
-                catch { }
 
-                // Trim all StandardLoadouts cleanly to exact 7 sets (prevents any stale 8th TailHook slot!)
+                var gun  = Pick(0, "j16_gsh301", "30mm", "gun_27mm", "gun_20mm");
+                var bvr1 = Pick(1, "AAM4_single", "AAM4", "AAM2_single", "AAM2");
+                var bvr2 = Pick(2, "AAM4_single", "AAM4", "AAM2_single", "AAM2");
+                var mrm3 = Pick(3, "AAM2_single", "AAM2", "AAM4_single", "AAM4");
+                var mrm4 = Pick(4, "AAM2_single", "AAM2", "AAM4_single", "AAM4");
+                var srm5 = Pick(5, "AAM3_single", "AAM3", "AAM1_single", "AAM1");
+                var tip6 = Pick(6, "AAM3_single", "AAM3", "AAM1_single", "AAM1");
+                var defaultArr = new[] { gun, bvr1, bvr2, mrm3, mrm4, srm5, tip6 };
+
+                // Update 0.35.4 DefaultPlayerLoadout cleanly to exact J-16 7 sets (Sets 0..6, no TailHook!)
+                try { parms.DefaultPlayerLoadout = MakeLoadout(defaultArr); } catch { }
+
+                // Populate 4 realistic, weight-balanced (21-25.5t) PLAAF StandardLoadouts for AI J-16s!
+                // Eliminates empty StandardLoadouts fallback that spawned 32.4t random Frankenstein bomb+rocket+AShM bricks!
                 try
                 {
-                    if (parms.StandardLoadouts != null)
+                    var sead2 = Pick(2, "ARM1_single", "ARM1", "AAM4_single", "AAM2_single");
+                    var sead3 = Pick(3, "ARM1_single", "ARM1", "AAM2_single", "AAM2");
+                    var ashm3 = Pick(3, "AShM2_single", "AShM1_single", "AShM3_single", "AGM_heavy_single", "AAM2_single");
+                    var agm2  = Pick(2, "AGM1_double", "AGM_heavy_single", "AGM1_single", "AAM2_single");
+                    var gld3  = Pick(3, "bomb_glide1_single", "bomb_250_glide_single", "bomb_250_single", "AAM2_single");
+
+                    StandardLoadout MakeStd(string nm, float fuel, params WeaponMount[] arr)
                     {
-                        for (int s = 0; s < parms.StandardLoadouts.Length; s++)
-                        {
-                            var slo = parms.StandardLoadouts[s];
-                            if (slo == null || slo.loadout == null || slo.loadout.mounts == null) continue;
-                            while (slo.loadout.mounts.Count > setCount)
-                                slo.loadout.mounts.RemoveAt(slo.loadout.mounts.Count - 1);
-                            while (slo.loadout.mounts.Count < setCount)
-                                slo.loadout.mounts.Add(new NuclearOption.SavedMission.Loadout.Mount());
-                        }
+                        var sl = new StandardLoadout { Name = nm, FuelRatio = fuel, disabled = false, loadout = MakeLoadout(arr) };
+                        return sl;
                     }
+
+                    parms.StandardLoadouts = new[]
+                    {
+                        MakeStd("PLAAF Air Superiority (CAP)", 1.0f, gun, bvr1, bvr2, mrm3, mrm4, srm5, tip6),
+                        MakeStd("PLAAF Heavy BVR Intercept",   1.0f, gun, bvr1, bvr2, bvr1, mrm4, srm5, tip6),
+                        MakeStd("PLAAF SEAD Wild Weasel",      1.0f, gun, bvr1, sead2, sead3, mrm4, srm5, tip6),
+                        MakeStd("PLAAF Maritime Strike",       1.0f, gun, bvr1, bvr2, ashm3, mrm4, srm5, tip6),
+                        MakeStd("PLAAF Multirole Strike",      1.0f, gun, bvr1, agm2, gld3, mrm4, srm5, tip6),
+                    };
+                    Log?.LogInfo($"[J16AI] Configured 5 balanced PLAAF StandardLoadouts & takeoff params (Vto={parms.takeoffSpeed}m/s, Dist={parms.takeoffDistance}m, spawnY={j16Def.spawnOffset.y:F2}m).");
                 }
-                catch { }
+                catch (Exception exSl)
+                {
+                    Log?.LogWarning("[J16AI] StandardLoadouts setup skipped: " + exSl.Message);
+                }
 
                 var loadouts = GetField<IList>(parms, "loadouts");
                 if (loadouts != null && loadouts.Count > 0)
@@ -2748,17 +2786,83 @@ namespace J16Compat035
                     bool isPlayerAc = (aircraft.Player != null) || (CombatHUD.i != null && CombatHUD.i.aircraft == aircraft);
                     if (!isPlayerAc)
                     {
-                        // J-16 Apex Ace AI Turn-Authority Unlock: raise vanilla FBW G & AoA ceilings during combat maneuvers
-                        // while letting native Autopilot / C-31F Tanker approach steer cleanly!
-                        int aiTier = J16ApexAceAiController.GetAiTierLevel();
-                        if (aiTier > 0)
+                        // v15.20 AI J-16 Ground / Taxi / Takeoff On-Rails FLCS Guard:
+                        //   Vanilla ControlsFilter.FlyByWire runs even at 0 m/s! Keep ground steering silky-damped,
+                        //   prevent pre-rotation pitchAdjuster windup, and prevent tail-strike / roll-over on liftoff!
+                        LandingGear aiNose = GetField<LandingGear>(__instance, "noseGear");
+                        bool aiNoseOnGnd = aiNose != null && aiNose.WeightOnWheel(0.02f);
+                        bool aiGearDown  = aircraft.gearState != LandingGear.GearState.LockedRetracted;
+                        float aiSpd      = aircraft.rb.linearVelocity.magnitude;
+                        Pilot p0 = (aircraft.pilots != null && aircraft.pilots.Length > 0) ? aircraft.pilots[0] : null;
+                        PilotBaseState curState = p0 != null ? p0.currentState : null;
+                        bool inTaxi    = curState is AIPilotTaxiState;
+                        bool inTakeoff = curState is AIPilotTakeoffState;
+
+                        if (inTaxi || (inTakeoff && aircraft.radarAlt < 85f))
                         {
-                            var aiCtrl = aircraft.GetComponent<J16ApexAceAiController>();
-                            bool inCombat = aiCtrl != null && aiCtrl.ActiveCombatManeuver && !aiCtrl.ShouldYieldForRefuelOrLanding();
-                            SetField(__instance, "gLimitPositive", inCombat ? (aiTier >= 2 ? 10.8f : 9.8f) : 8.5f);
-                            SetField(__instance, "alphaLimiter",   inCombat ? (aiTier >= 2 ? 29.0f : 26.5f) : 24.0f);
-                            SetField(__instance, "maxRollAngularVel", inCombat ? (aiTier >= 2 ? 5.6f : 4.8f) : 4.2f);
+                            SetField(__instance, "pitchAdjuster", 0f);
+                            SetField(__instance, "i", 0f);
+                            SetField(__instance, "rollTrim", 0f);
+                            SetField(__instance, "yawTightness", 0.85f);
+                            SetField(__instance, "rollTightness", 0.20f);
+
+                            float yawRate = localAngularVelocity.y;
+                            float rollRate = -localAngularVelocity.z;
+                            float pitchRateUpAi = -localAngularVelocity.x;
+                            float bankRight = -aircraft.transform.right.y;
+
+                            if (inTaxi)
+                            {
+                                // Smooth damped taxi nose-wheel steering (ZERO 2.5x bang-bang fishtail or tip-over!)
+                                float rawY = Mathf.Clamp(inputs.yaw, -1f, 1f);
+                                inputs.yaw   = Mathf.Clamp(rawY * 0.78f - yawRate * 0.42f, -0.85f, 0.85f);
+                                inputs.pitch = 0f;
+                                inputs.roll  = Mathf.Clamp(-bankRight * 1.4f - rollRate * 0.45f, -0.35f, 0.35f);
+                                return false;
+                            }
+
+                            // v15.21 Single-Layer AIPilotTakeoffState controller (ground roll -> smooth +10..+12.5 deg climbout to 75m AGL!)
+                            //   Running purely inside OnFlyByWireFilter avoids double-feeding elevator bias into vanilla rate-command FBW!
+                            bool onGroundRoll = aiNoseOnGnd || aircraft.radarAlt < 3.0f;
+                            if (onGroundRoll)
+                            {
+                                float rawYTo = Mathf.Clamp(inputs.yaw, -1f, 1f);
+                                float yawLimit = Mathf.Lerp(0.75f, 0.28f, Mathf.InverseLerp(8f, 65f, aiSpd));
+                                inputs.yaw  = Mathf.Clamp(rawYTo * 0.75f - yawRate * 0.72f, -yawLimit, yawLimit);
+                                inputs.roll = Mathf.Clamp(-bankRight * 2.1f - rollRate * 0.70f, -0.45f, 0.45f);
+                            }
+                            else
+                            {
+                                inputs.yaw  = Mathf.Clamp(-yawRate * 0.65f, -0.30f, 0.30f);
+                                inputs.roll = Mathf.Clamp(-bankRight * 2.2f - rollRate * 0.75f, -0.50f, 0.50f);
+                            }
+
+                            if (aiSpd < 62f && onGroundRoll)
+                            {
+                                // Hold nose smoothly neutral on runway until true rotation airspeed (62 m/s / 223 km/h)!
+                                inputs.pitch = Mathf.Clamp(pitchRateUpAi * 0.35f, -0.04f, +0.12f);
+                            }
+                            else
+                            {
+                                // Gentle, zero-overshoot +9.5..+12.5 deg rotation & climbout (ZERO steady nose-up bias once airborne!)
+                                float curPitchDeg = Mathf.Asin(Mathf.Clamp(aircraft.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+                                float tgtPitchDeg = Mathf.Lerp(9.5f, 12.5f, Mathf.InverseLerp(62f, 110f, aiSpd));
+                                float errDeg = tgtPitchDeg - curPitchDeg;
+                                float tgtRateUp = Mathf.Clamp(errDeg * 0.042f, -0.22f, 0.24f);
+                                float rotAssist = onGroundRoll ? Mathf.Lerp(0.06f, 0f, Mathf.InverseLerp(2f, 8f, curPitchDeg)) : 0f;
+                                float qFade = Mathf.Clamp(75f / Mathf.Max(aiSpd, 65f), 0.45f, 1.0f);
+                                float elevUp = Mathf.Clamp((tgtRateUp - pitchRateUpAi) * (1.45f * qFade) + rotAssist, -0.45f, 0.55f);
+                                inputs.pitch = -elevUp;
+                            }
+                            return false;
                         }
+
+                        // Airborne AI J-16: strictly rock-solid vanilla KR-67 aerodynamics & safe FBW envelope (no unstable high-G overrides!)
+                        SetField(__instance, "yawTightness", 0.95f);
+                        SetField(__instance, "rollTightness", 0.22f);
+                        SetField(__instance, "gLimitPositive", 8.5f);
+                        SetField(__instance, "alphaLimiter", aiGearDown ? 16.5f : 23.0f);
+                        SetField(__instance, "maxRollAngularVel", 8.5f);
                         return true;
                     }
                     // Yield gracefully when C-31F/ERS refueling autopilot is steering hands-off formation!
