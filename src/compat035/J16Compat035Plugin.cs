@@ -185,7 +185,7 @@ namespace J16Compat035
                 J16BetterWeatherCompat.TryInstall(harmony);
                 StartCoroutine(DelayedEnsurePatch());
                 StartCoroutine(DelayedWeaponPackSync());
-                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.18 initialized (Perf={PerformancePreset.Value}, Mirror={EnableRealRearviewMirror.Value}, Chute={EnableDragChute.Value}/Auto+SplitCone, FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, HpCompat={HardpointCompatMode.Value}, Flares={FlareAmmoCount.Value}, TailHook=Removed, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, BetterWeather={EnableBetterWeatherCompat.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
+                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.19 initialized (Perf={PerformancePreset.Value}, Mirror={EnableRealRearviewMirror.Value}, Chute={EnableDragChute.Value}/Auto+FlightInterlock, FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, HpCompat={HardpointCompatMode.Value}, Flares={FlareAmmoCount.Value}, TailHook=Removed, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, BetterWeather={EnableBetterWeatherCompat.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
             }
             catch (Exception ex)
             {

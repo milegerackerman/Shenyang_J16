@@ -96,6 +96,9 @@ namespace J16Compat035
         private float _slowTaxingTimer;
         private float _airborneAbove12Timer;
         private float _groundTouchHoldTimer;
+        private float _airborneArmTimer;
+        private float _groundDisarmTimer;
+        private bool _armedForLanding;
         private float _nextDeformTime;
         private float _cachedGroundY;
         private float _nextGroundRayTime;
@@ -860,6 +863,9 @@ namespace J16Compat035
             }
 
             _state = ChuteState.Deploying;
+            _armedForLanding = false;
+            _airborneArmTimer = 0f;
+            _groundDisarmTimer = 0f;
             _stateTimer = 0f;
             _deployProgress = 0.05f;
             _inflateAmount = 0.08f;
@@ -930,6 +936,10 @@ namespace J16Compat035
         public void RepackChute(bool notifyPlayer)
         {
             _state = ChuteState.Ready;
+            _armedForLanding = false;
+            _airborneArmTimer = 0f;
+            _groundDisarmTimer = 0f;
+            _groundTouchHoldTimer = 0f;
             _stateTimer = 0f;
             _deployProgress = 0f;
             _inflateAmount = 0f;
@@ -953,19 +963,55 @@ namespace J16Compat035
             float thr = inp != null ? Mathf.Clamp01(inp.throttle) : 0f;
             float brk = inp != null ? Mathf.Clamp01(inp.brake) : 0f;
 
-            // --- FULLY AUTOMATIC TOUCHDOWN / RTO DEPLOY (Zero Hotkeys; Player & AI J-16!) ---
-            // Note: J-16 root sits ~2.23m above tarmac on tall Flanker landing gear (up to ~3.0m during nose-high flare!),
-            // so gate altitude generously at < 4.5m and verify true main-wheel runway contact via IsWeightOnWheels()!
+            // --- FULLY AUTOMATIC LANDING-ONLY DEPLOY WITH FLIGHT-CYCLE ARMING INTERLOCK ---
+            // Prevents accidental deployment during ground takeoff roll / taxi braking!
+            // 1. Spawns & repacks DISARMED (_armedForLanding = false).
+            // 2. Arms ONLY after genuine liftoff/flight (!WeightOnWheels & radarAlt >= 12m for 1.5s, or airspawn >= 35m).
+            // 3. Disarms again if aircraft slows to taxi speed (< 18 m/s on wheels for 2.0s) without deploying.
+            // 4. On real landing touchdown (armed + gear down + WoW + radarAlt < 4.5m + 30..130 m/s + idle/braking), deploys smoothly!
             if (_state == ChuteState.Ready && !_ac.disabled)
             {
+                bool onWheels = IsWeightOnWheels();
+                if (!onWheels && _ac.radarAlt >= 12f)
+                {
+                    _groundDisarmTimer = 0f;
+                    if (!_armedForLanding)
+                    {
+                        _airborneArmTimer += dt;
+                        if (_airborneArmTimer >= 1.5f || _ac.radarAlt >= 35f)
+                        {
+                            _armedForLanding = true;
+                            _airborneArmTimer = 0f;
+                        }
+                    }
+                }
+                else
+                {
+                    _airborneArmTimer = 0f;
+                    // If aircraft rolled down to taxi speed without deploying, disarm so next takeoff roll stays locked!
+                    if (_armedForLanding && onWheels && _ac.radarAlt < 4.5f && spd < 18f)
+                    {
+                        _groundDisarmTimer += dt;
+                        if (_groundDisarmTimer >= 2.0f)
+                        {
+                            _armedForLanding = false;
+                            _groundDisarmTimer = 0f;
+                        }
+                    }
+                    else
+                    {
+                        _groundDisarmTimer = 0f;
+                    }
+                }
+
                 bool autoOn = J16Compat035Plugin.AutoDeployDragChute == null || J16Compat035Plugin.AutoDeployDragChute.Value;
-                if (autoOn && IsGearDown() && spd >= 30f && spd <= 130f && _ac.radarAlt < 4.5f && IsWeightOnWheels())
+                if (autoOn && _armedForLanding && IsGearDown() && spd >= 30f && spd <= 130f && _ac.radarAlt < 4.5f && onWheels)
                 {
                     bool idleOrBraking = (thr <= 0.12f) || (thr <= 0.22f && brk >= 0.25f);
                     if (idleOrBraking)
                     {
                         _groundTouchHoldTimer += dt;
-                        if (_groundTouchHoldTimer >= 0.18f) // Crisp 0.18s firm main-wheel contact -> fires promptly on touchdown!
+                        if (_groundTouchHoldTimer >= 0.18f) // Crisp 0.18s firm main-wheel contact -> fires promptly on landing touchdown!
                         {
                             _groundTouchHoldTimer = 0f;
                             TryDeploy(manualRequest: false);
