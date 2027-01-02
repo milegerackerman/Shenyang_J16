@@ -1,5 +1,27 @@
 # Changelog — Shenyang J-16 Strike Flanker
 
+## [1.6.0] — 2027-01-02
+### Major Feature & Optimization Release (Plugin v15.4 → v15.18)
+- **Fully Automatic PLAAF PTK-10-2 Twin Cruciform Drag Chute (`J16DragChute.cs`)**:
+  - 100% automatic, zero-hotkey landing braking parachute for both player and AI J-16s: auto-deploys upon firm runway touchdown (`WeightOnWheel`, `radarAlt < 4.5 m`, `30–130 m/s`, idle throttle / braking), applies realistic quadratic braking (`CdA = 24.5 m²`, cutting landing roll by ~55%), auto-jettisons on go-around (`> 72%` throttle) or slow taxi collapse (`< 11.5 m/s`), overspeed-shears safely above `145 m/s`, and auto-repacks on `Unit.OnRearmUnit` or full stop after clear.
+  - **Real Runtime Mesh-Sliced Conformal Tail-Sting Bay Doors**: Dynamically splits the aft `0.78 m` tip of `J16_Tail_Center` into Left and Right curved painted half-cones synced live to all 8 4K PBR liveries (with dark inner backing and a recessed cylindrical chute bay cavity), opening `±64°` on deployment and closing seamlessly flush to `0°` when stowed.
+  - Twin 4-arm sculpted cruciform domes (smooth analytical normals, 512×512 PLAAF cream + International Orange ripstop nylon PBR + weave bump map), single-drawcall 24-segment braided tow cable + Y-bridle + 16 taut shroud lines, `Datum.origin` floating-origin immunity, procedural 44.1 kHz pneumatic mortar-pop & latch-release 3D audio, and right-MFD `CHUTE` status annunciator.
+- **Better Weather (`CanopyRain` 1.0.x) Zero-Dependency Soft Compatibility (`J16BetterWeatherCompat.cs`)**:
+  - Automatically detects `CanopyRain.RainController` via reflection with zero hard dependency; maps exact `J16_Canopy` bubble + `J16_CockpitPod` fixed forward windshield for authentic rain, wind streaks, snow slide, mist, frost, and cloud icing while keeping all cockpit interiors/MFDs bone-dry, allowing exterior wet-skin airframe sheen, and cleanly dropping the bubble on ejection.
+- **Vanilla-First FS-20 Style Airflow & Supersonic Vapor Overhaul**:
+  - Clones live 0.35.4 `SmallFighter1` (FS-20 Vortex) clean wingtip trails (`1` emitter/side — zero zigzag artifacts), untouched `CloudAware/Particles/Lit` translucent over-wing condensation mist across swept stations (extended into supersonic Mach 1.2–2.2 high-G pulls), widened transonic/supersonic `vaporCone`, twin high-altitude contrails, and silky 3-vane conformal curved LERX strake vortex ribbons (`_SoftParticleFadeParams` fixed).
+- **Native 0.35.4 HMD `Weapons and countermeasures` Compat & Radar-Lock Black Line Fix**:
+  - Added PhysicalHUD HMD adapters (`PhysicalWeaponIndicator` / `PhysicalCounterMeasureIndicator`), removed look-down HMD dimming, switched Studio RTs to `depthBuffer=0`, and expanded `J16OpticsZeroOcclusionGuard` across the full airframe to eliminate radar-lock screen artifacts.
+- **Deterministic `MirrorVanillaFighters` Hardpoint Engine, Multi-Rack Preservation & 0 mm Flush Wingtip Rails**:
+  - New default `[WeaponPacks] HardpointCompatMode = MirrorVanillaFighters` live-mirrors legal non-bay external weapons from vanilla `Multirole1` / `Fighter1` / `SmallFighter1` for 0% utility-pod pollution, 100% auto-compatibility with ErogeWeaponPack / AryxWeaponsPack / future packs, and deterministic multiplayer `VetLoadout` compliance.
+  - Preserved all triple/double/quad/pod multi-mount racks (`bomb_glide1_triple`, `bomb_250_triple`, `AGM1_triple`, `AAM2_triple`, `IRMS1_triple`, etc.) in `J16MountAutoFitter`.
+  - Auto-hides native `J16_Pylon_Wingtip_L/R` bar whenever a weapon is mounted on the wingtip (reappears when clean) and snaps the missile's own wingtip launcher rail `0.000 mm` flush into the wingtip edge (`ConfigVersion = 7`, zero gap).
+- **Land-Based PLAAF Spec (Tail Hook Removed + 120 Countermeasures) & Idle Nozzle Convergence Fix**:
+  - Removed optional carrier Tail Hook Set 7 (clean 7-slot stations across `WeaponManager`, `DefaultPlayerLoadout`, and `StandardLoadouts`), replaced MFD `HOOK --` with live `CM 120` counter, and upgraded `FlareEjector` / `ChaffEjector` & `CountermeasureStation` capacity from 72 → **120 rounds** (`[Countermeasures] FlareAmmoCount = 120`, synced on spawn & rearm).
+  - Fixed WS-15 16-sector `NozzleIrisRig` idle schedule so nozzles converge tightly at Idle (`-13.5°`, including hangar/spawn) → MIL Dry (`-9.5°`) → hydraulically flare open (`+6.5°`) in Afterburner.
+- **Comprehensive CPU/GPU/GC Performance Optimization (4K PBR Liveries Preserved)**:
+  - Added `[Performance] PerformancePreset` (`Balanced` / `High` / `Performance`) and `EnableRealRearviewMirror`: strict 1-camera-per-frame staggered MFD/mirror renderer, `512×192` `14 Hz` occlusion-culled gaze-culled rearview mirror, cached hardpoint arrays + dirty-checked TMP text, eliminated 2 s full-scene rain `FindObjectsByType` hitch, full distant/AI LOD culling across visuals/airflow/nozzles/canopy film, and shared 0.08 s active-missile cache + zero-GC sorting in `J16AceAiController`.
+
 ## [1.5.3] — 2027-01-01
 ### Fixed & Added — Centurion/UIPlus Compatibility, 0.35.4 3D Physical HUD, 18G Airframe Strength, Armored Cockpit, Avionics BSOD & Shattered Glass
 - **Eliminated `MRB-100 Centurion` Hardpoint Blocking & `UIPlus 0.4.1` Hover `NullReferenceException`**:

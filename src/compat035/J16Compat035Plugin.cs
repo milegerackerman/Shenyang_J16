@@ -18,12 +18,14 @@ namespace J16Compat035
     [BepInDependency("com.nikkorap.blueprinter", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.aryx.weaponpack1", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.erogeweaponpack.runtime", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("local.betterweather", BepInDependency.DependencyFlags.SoftDependency)]
     public class J16Compat035Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         internal const string AircraftKey = "J16_StrikeFlanker";
         internal const string ModNameKey  = "J16Mod";
         internal static readonly BindingFlags BF = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        internal static bool IsJ16(Aircraft ac) => ac != null && ac.definition != null && ac.definition.jsonKey == AircraftKey;
 
         internal static ConfigEntry<bool> EnableVersionCompatBypass;
         internal static ConfigEntry<bool> EnableHighAltImpulseGuard;
@@ -55,12 +57,21 @@ namespace J16Compat035
         internal static ConfigEntry<KeyCode> RefuelProbeToggleKey;
         internal static ConfigEntry<bool> EnablePhysicalHUD;
         internal static ConfigEntry<string> ExternalWeaponMode;
+        internal static ConfigEntry<string> HardpointCompatMode;
         internal static ConfigEntry<string> ExcludeMountKeys;
         internal static ConfigEntry<float> AirframeStrengthMultiplier;
         internal static ConfigEntry<bool> IndestructibleCockpit;
+        internal static ConfigEntry<bool> EnableBetterWeatherCompat;
+        internal static ConfigEntry<int> FlareAmmoCount;
+        internal static ConfigEntry<string> PerformancePreset;
+        internal static ConfigEntry<bool> EnableRealRearviewMirror;
+        internal static ConfigEntry<bool> EnableDragChute;
+        internal static ConfigEntry<bool> AutoDeployDragChute;
+        internal static ConfigEntry<bool> AutoJettisonDragChute;
 
         private static bool _prefabPatched;
         private static int _lastWeaponPackEncCount = -1;
+        private static int _lastDonorMirrorSignature = -1;
         private static Sprite _mapIcon;
         private static Sprite _statusWireframe;
         private static AudioClip _gshCockpitLoop;
@@ -139,8 +150,10 @@ namespace J16Compat035
                 "Manual hotkey to extend/retract J-16 aerial refueling probe (C-31F & ERS also extend it automatically).");
             EnablePhysicalHUD = Config.Bind("HUD", "EnablePhysicalHUD", true,
                 "Assign Nuclear Option 0.35.4 Multirole1_PhysicalHUDExtras to J-16 to enable native 3D Physical HUD mode.");
-            ExternalWeaponMode = Config.Bind("WeaponPacks", "ExternalWeaponMode", "AllValidExternal",
-                "External 3rd-party weapon auto-registration mode for Sets 1-6: AllValidExternal (all valid weapon packs with strict non-weapon filter + auto-quarantine), KnownWeaponPacksOnly (ewp_/aryx_ only for faster UIPlus menu), or Off.");
+            ExternalWeaponMode = Config.Bind("WeaponPacks", "ExternalWeaponMode", "MirrorVanillaFighters",
+                "[Legacy fallback] External weapon registration mode. Prefer HardpointCompatMode below.");
+            HardpointCompatMode = Config.Bind("WeaponPacks", "HardpointCompatMode", "MirrorVanillaFighters",
+                "J-16 Hardpoint Compatibility Mode: MirrorVanillaFighters (Recommended default — live-mirrors legal non-bay external weapons from vanilla Multirole1/Fighter1/SmallFighter1 for 0% pollution, 100% EWP/Aryx/future weapon-pack auto-compat & deterministic multiplayer VetLoadout), AllValidExternal (wide Encyclopedia scan), KnownWeaponPacksOnly (ewp_/aryx_ only), or VanillaOnly (strict stock vanilla mounts only for vanilla MP servers).");
             ExcludeMountKeys = Config.Bind("WeaponPacks", "ExcludeMountKeys",
                 "baanish_centurion_wing_pods,centurion_wingpod,centurion_,uh60l_,cfa44_,doormen,fastrope,dircm,extrabattery",
                 "Comma/semicolon-separated case-insensitive substrings excluded from J-16 external weapon auto-registration (matched against jsonKey, mountName, prefab name, and weaponName).");
@@ -148,6 +161,20 @@ namespace J16Compat035
                 "Structural joint break-force/torque multiplier on J-16 airframe (1.0 - 6.0; default 2.8 with high-G floors so 15G-18G maneuvers never snap wings while missile hits & crashes still break up crisply).");
             IndestructibleCockpit = Config.Bind("Airframe", "IndestructibleCockpit", true,
                 "Reinforce J-16 armored tandem cockpit survival cell so it never disintegrates or vanishes leaving pilots floating in thin air.");
+            EnableBetterWeatherCompat = Config.Bind("Compatibility", "EnableBetterWeatherCompat", true,
+                "Enable seamless soft-dependency compatibility with Better Weather (CanopyRain): exact forward windshield + bubble canopy rain/snow/frost/icing, dry cockpit interior, wet airframe sheen, and ejection acoustics.");
+            FlareAmmoCount = Config.Bind("Countermeasures", "FlareAmmoCount", 120,
+                "Total expendable countermeasure flares/chaff capacity on J-16 (default 120; applies on spawn and airbase rearm).");
+            PerformancePreset = Config.Bind("Performance", "PerformancePreset", "Balanced",
+                "J-16 runtime CPU/GPU optimization preset (preserves 4K liveries): Balanced (Recommended — 1-cam/frame staggered MFDs, 512x192 14Hz gaze-culled mirror, distant AI LOD sleep), High (768x288 20Hz mirror + higher MFD Hz), or Performance (max FPS: 384x144 10Hz mirror + 12Hz staggered MFDs + aggressive AI LOD).");
+            EnableRealRearviewMirror = Config.Bind("Performance", "EnableRealRearviewMirror", true,
+                "Enable live 3D rearview canopy mirror camera in cockpit view (set false to eliminate the secondary 3D world render pass for maximum cockpit FPS!).");
+            EnableDragChute = Config.Bind("DragChute", "EnableDragChute", true,
+                "Enable authentic PLAAF J-16 PTK-10-2 twin cruciform landing drag chute deployed automatically from the tail sting (no hotkey required).");
+            AutoDeployDragChute = Config.Bind("DragChute", "AutoDeployOnTouchdown", true,
+                "Automatically deploy PTK-10-2 twin drag chute on firm runway touchdown at idle throttle / braking (also applies to AI J-16 landings).");
+            AutoJettisonDragChute = Config.Bind("DragChute", "AutoJettisonOnSlowOrGoAround", true,
+                "Automatically jettison drag chute on go-around (>72% throttle) or after collapsing at slow taxi speed (<11.5 m/s).");
 
             try
             {
@@ -155,9 +182,10 @@ namespace J16Compat035
                 harmony.PatchAll(typeof(Patches));
                 harmony.PatchAll(typeof(J16V14Hooks));
                 PatchBlueprinterVersionCheck(harmony);
+                J16BetterWeatherCompat.TryInstall(harmony);
                 StartCoroutine(DelayedEnsurePatch());
                 StartCoroutine(DelayedWeaponPackSync());
-                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.3 initialized (FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, ExtWpns={ExternalWeaponMode.Value}, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
+                Log.LogInfo($"J-16 Strike Flanker 0.35 plugin v15.18 initialized (Perf={PerformancePreset.Value}, Mirror={EnableRealRearviewMirror.Value}, Chute={EnableDragChute.Value}/Auto+SplitCone, FLCS={EnableDigitalFlcs.Value}, PhysHUD={EnablePhysicalHUD.Value}, HpCompat={HardpointCompatMode.Value}, Flares={FlareAmmoCount.Value}, TailHook=Removed, AirframeStr={AirframeStrengthMultiplier.Value:F1}x, ArmoredCkp={IndestructibleCockpit.Value}, BetterWeather={EnableBetterWeatherCompat.Value}, AceAI={AceAiTier.Value}, Voice={EnableCatgirlVoiceAlerts.Value}/{VoiceLanguage.Value}).");
             }
             catch (Exception ex)
             {
@@ -415,15 +443,26 @@ namespace J16Compat035
                 var icon = GetMapIcon();
                 if (icon != null) j16Def.mapIcon = icon;
 
-                // Enable Nuclear Option 0.35.4 native 3D Physical HUD (Blueprinter 0.34 schema leaves physicalHUDExtras null!)
-                if (EnablePhysicalHUD != null && EnablePhysicalHUD.Value
-                    && donorDef != null && donorDef.aircraftParameters != null && j16Def.aircraftParameters != null)
+                // Enable Nuclear Option 0.35.4 native 3D Physical HUD + live 0.35.4 Legacy HUDExtras!
+                // (Blueprinter 0.34 schema leaves physicalHUDExtras null and bakes stale 0.34 HUDExtras!)
+                if (j16Def.aircraftParameters != null)
                 {
-                    var donorPhysHud = donorDef.aircraftParameters.physicalHUDExtras;
-                    if (donorPhysHud != null && j16Def.aircraftParameters.physicalHUDExtras == null)
+                    if (donorDef != null && donorDef.aircraftParameters != null && donorDef.aircraftParameters.HUDExtras != null)
                     {
-                        j16Def.aircraftParameters.physicalHUDExtras = donorPhysHud;
-                        Log.LogInfo($"[J16HUD] Physical HUDExtras assigned: {AircraftKey} -> {donorPhysHud.name} (0.35.4 3D Physical HUD enabled).");
+                        j16Def.aircraftParameters.HUDExtras = donorDef.aircraftParameters.HUDExtras;
+                    }
+                    if (EnablePhysicalHUD != null && EnablePhysicalHUD.Value)
+                    {
+                        var donorPhysHud = (donorDef != null && donorDef.aircraftParameters != null ? donorDef.aircraftParameters.physicalHUDExtras : null)
+                                        ?? Resources.Load<GameObject>("PhysicalHUDExtras/Multirole1_PhysicalHUDExtras")
+                                        ?? Resources.Load<GameObject>("Multirole1_PhysicalHUDExtras")
+                                        ?? Resources.Load<GameObject>("PhysicalHUDExtras/Fighter1_PhysicalHUDExtras")
+                                        ?? Resources.Load<GameObject>("PhysicalHUDExtras/SmallFighter1_PhysicalHUDExtras");
+                        if (donorPhysHud != null)
+                        {
+                            j16Def.aircraftParameters.physicalHUDExtras = donorPhysHud;
+                            Log.LogInfo($"[J16HUD] Physical HUDExtras assigned: {AircraftKey} -> {donorPhysHud.name} (0.35.4 3D Physical HUD + HMD enabled).");
+                        }
                     }
                 }
 
@@ -673,12 +712,128 @@ namespace J16Compat035
                 j16Ac.cockpitViewPoint.localPosition = new Vector3(0.0f, 1.36f, 7.03f);
             }
 
-            // 7. Verify all 8 HardpointSets have non-null UnitPart, clean HardpointIndex, ZERO precluding/symmetry conflicts,
-            //    and permanent always-visible Flanker wingtip launch rails (J16_Pylon_Wingtip_L/R)!
+            // 7. Strip optional carrier TailHook set (pure land-based PLAAF J-16 = Sets 0..6), verify non-null UnitPart,
+            //    clean HardpointIndex, ZERO precluding/symmetry conflicts, permanent wingtip rails, & 120 countermeasures!
             SanitizeJ16HardpointSets(j16Root);
+            ApplyJ16CountermeasureCapacity(j16Root, isPrefab);
 
             if (isPrefab)
                 Log.LogInfo($"[J16Audio] Synced {syncedAc} Aircraft sources, spool={diagSpool}(awake={diagSpoolAwake}), AB={diagAb}(awake={diagAbAwake}).");
+        }
+
+        private static bool IsTailHookHardpointSet(HardpointSet hs)
+        {
+            if (hs == null) return false;
+            string n = (hs.name ?? string.Empty).ToLowerInvariant();
+            if (n.Contains("tailhook") || n.Contains("tail hook") || n.Contains("尾钩") || n.Contains("hook"))
+                return true;
+            if (hs.weaponOptions != null && hs.weaponOptions.Count > 0)
+            {
+                bool sawAny = false;
+                bool allHook = true;
+                for (int i = 0; i < hs.weaponOptions.Count; i++)
+                {
+                    var opt = hs.weaponOptions[i];
+                    if (opt == null) continue;
+                    sawAny = true;
+                    if (!opt.tailHook) { allHook = false; break; }
+                }
+                if (sawAny && allHook) return true;
+            }
+            return false;
+        }
+
+        internal static void ApplyJ16CountermeasureCapacity(GameObject j16Root, bool isPrefab)
+        {
+            if (j16Root == null) return;
+            int targetAmmo = FlareAmmoCount != null ? Mathf.Clamp(FlareAmmoCount.Value, 24, 360) : 120;
+            try
+            {
+                int patched = 0;
+                foreach (var fe in j16Root.GetComponentsInChildren<FlareEjector>(true))
+                {
+                    if (fe == null) continue;
+                    int curMax = GetField<int>(fe, "maxAmmo");
+                    if (isPrefab)
+                    {
+                        SetField(fe, "ammo", targetAmmo);
+                        SetField(fe, "maxAmmo", targetAmmo);
+                        patched++;
+                    }
+                    else if (curMax != targetAmmo)
+                    {
+                        SetField(fe, "maxAmmo", targetAmmo);
+                        SetField(fe, "ammo", targetAmmo);
+                        try
+                        {
+                            var ac = j16Root.GetComponent<Aircraft>();
+                            if (ac != null && GameManager.IsLocalAircraft(ac)) fe.UpdateHUD();
+                        }
+                        catch { }
+                        patched++;
+                    }
+                }
+                foreach (var ce in j16Root.GetComponentsInChildren<ChaffEjector>(true))
+                {
+                    if (ce == null) continue;
+                    int curMax = GetField<int>(ce, "maxAmmo");
+                    if (isPrefab || curMax != targetAmmo)
+                    {
+                        SetField(ce, "maxAmmo", targetAmmo);
+                        SetField(ce, "ammo", targetAmmo);
+                        patched++;
+                    }
+                }
+                if (!isPrefab && patched > 0)
+                {
+                    var ac = j16Root.GetComponent<Aircraft>();
+                    if (ac != null && ac.countermeasureManager != null)
+                    {
+                        var stations = GetField<IList>(ac.countermeasureManager, "countermeasureStations");
+                        if (stations != null)
+                        {
+                            for (int si = 0; si < stations.Count; si++)
+                            {
+                                var st = stations[si];
+                                if (st == null) continue;
+                                var cms = GetField<IList>(st, "countermeasures");
+                                if (cms == null) continue;
+                                int sumAmmo = 0, sumMax = 0;
+                                bool hasExpendable = false;
+                                for (int ci = 0; ci < cms.Count; ci++)
+                                {
+                                    var cmObj = cms[ci] as Countermeasure;
+                                    if (cmObj == null) continue;
+                                    if (cmObj is FlareEjector fe2)
+                                    {
+                                        hasExpendable = true;
+                                        sumAmmo += fe2.GetAmmo();
+                                        sumMax  += fe2.GetMaxAmmo();
+                                    }
+                                    else if (cmObj is ChaffEjector ce2)
+                                    {
+                                        hasExpendable = true;
+                                        sumAmmo += ce2.GetAmmo();
+                                        sumMax  += ce2.GetMaxAmmo();
+                                    }
+                                }
+                                if (hasExpendable)
+                                {
+                                    SetField(st, "ammo", sumAmmo);
+                                    SetField(st, "maxAmmo", sumMax);
+                                }
+                            }
+                        }
+                        if (GameManager.IsLocalAircraft(ac)) ac.countermeasureManager.UpdateHUD();
+                    }
+                }
+                if (isPrefab && patched > 0)
+                    Log?.LogInfo($"[J16CM] Upgraded J-16 expendable countermeasures to {targetAmmo} rounds (patched={patched}).");
+            }
+            catch (Exception ex)
+            {
+                Log?.LogWarning("[J16CM] Countermeasure capacity patch skipped: " + ex.Message);
+            }
         }
 
         internal static void SanitizeJ16HardpointSets(GameObject j16Root)
@@ -688,6 +843,26 @@ namespace J16Compat035
             var fallbackPart = j16Root.GetComponentInChildren<UnitPart>(true);
             if (wm != null && wm.hardpointSets != null)
             {
+                // Strip carrier Tail Hook hardpoint set completely (pure land-based PLAAF J-16 = Sets 0..6!)
+                bool hasHookSet = false;
+                for (int si = 0; si < wm.hardpointSets.Length; si++)
+                {
+                    if (IsTailHookHardpointSet(wm.hardpointSets[si])) { hasHookSet = true; break; }
+                }
+                if (hasHookSet)
+                {
+                    var kept = new List<HardpointSet>(wm.hardpointSets.Length);
+                    for (int si = 0; si < wm.hardpointSets.Length; si++)
+                    {
+                        var hs = wm.hardpointSets[si];
+                        if (hs == null || IsTailHookHardpointSet(hs)) continue;
+                        kept.Add(hs);
+                    }
+                    wm.hardpointSets = kept.ToArray();
+                    if (_loggedPreclusionBlocks.Add("tailhook:removed"))
+                        Log?.LogInfo($"[J16Hardpoints] Removed carrier Tail Hook station (remaining J-16 HardpointSets={wm.hardpointSets.Length}: Sets 0..{wm.hardpointSets.Length - 1}).");
+                }
+
                 int hpIdx = 0;
                 for (int si = 0; si < wm.hardpointSets.Length; si++)
                 {
@@ -704,7 +879,7 @@ namespace J16Compat035
                             Log?.LogInfo($"[J16HardpointGuard] Cleared {hs.precludingHardpointSets.Count} external precludingHardpointSets entry(s) on J-16 Set {si} ('{hs.name}').");
                         hs.precludingHardpointSets.Clear();
                     }
-                    // Prune any invalid/non-weapon or excluded external mounts from Sets 1-6 (preserves Set 0 gun & Set 7 TailHook!)
+                    // Prune any invalid/non-weapon or excluded external mounts from Sets 1-6 (preserves Set 0 gun)
                     if (si >= 1 && si <= 6 && hs.weaponOptions != null)
                     {
                         int pruned = 0;
@@ -712,6 +887,12 @@ namespace J16Compat035
                         {
                             var opt = hs.weaponOptions[wi];
                             if (opt == null) continue; // Keep 'Empty' slot!
+                            if (opt.tailHook)
+                            {
+                                hs.weaponOptions.RemoveAt(wi);
+                                pruned++;
+                                continue;
+                            }
                             string kLow = (opt.jsonKey ?? "").ToLowerInvariant();
                             if (IsStockVanillaMountKey(kLow)) continue;
                             if (IsInvalidOrExcludedExternalMount(opt))
@@ -754,11 +935,30 @@ namespace J16Compat035
                     }
                 }
             }
-            // Guarantee permanent sculpted Flanker wingtip rails stay visible on intact wingtips
-            foreach (var mr in j16Root.GetComponentsInChildren<MeshRenderer>(true))
+            // Disable any dormant tailHook_attachment node & remove any TailHook components
+            foreach (var tr in j16Root.GetComponentsInChildren<Transform>(true))
             {
-                if (mr != null && (mr.gameObject.name == "J16_Pylon_Wingtip_L" || mr.gameObject.name == "J16_Pylon_Wingtip_R"))
-                    mr.enabled = true;
+                if (tr != null && tr.name.IndexOf("tailhook", StringComparison.OrdinalIgnoreCase) >= 0)
+                    tr.gameObject.SetActive(false);
+            }
+            foreach (var th in j16Root.GetComponentsInChildren<TailHook>(true))
+            {
+                if (th != null) { th.enabled = false; th.gameObject.SetActive(false); }
+            }
+            // Sync J16_Pylon_Wingtip_L/R cleanly: visible when wingtip empty, hidden automatically when a wingtip weapon is mounted!
+            if (wm != null && wm.hardpointSets != null)
+            {
+                for (int si = 0; si < wm.hardpointSets.Length; si++)
+                {
+                    var hs = wm.hardpointSets[si];
+                    if (hs == null || hs.hardpoints == null) continue;
+                    for (int h = 0; h < hs.hardpoints.Count; h++)
+                    {
+                        var hp = hs.hardpoints[h];
+                        if (hp != null && J16MountAutoFitter.IsWingtipHardpoint(hp))
+                            J16MountAutoFitter.EnforcePylonVisibility(hp, hp.GetSpawnedPrefab() != null);
+                    }
+                }
             }
         }
 
@@ -788,9 +988,11 @@ namespace J16Compat035
             {
                 var parms = j16Def.aircraftParameters;
                 var wm = prefab.GetComponentInChildren<WeaponManager>(true);
-                if (parms == null || wm == null || wm.hardpointSets == null || wm.hardpointSets.Length < 8) return;
+                if (parms == null || wm == null || wm.hardpointSets == null || wm.hardpointSets.Length < 7) return;
+                int setCount = wm.hardpointSets.Length;
                 WeaponMount Pick(int setIdx, params string[] keys)
                 {
+                    if (setIdx < 0 || setIdx >= wm.hardpointSets.Length) return null;
                     var hs = wm.hardpointSets[setIdx];
                     if (hs == null || hs.weaponOptions == null) return null;
                     foreach (var k in keys)
@@ -805,7 +1007,9 @@ namespace J16Compat035
                 var mrm = Pick(3, "AAM2", "AAM4");
                 var srm = Pick(5, "AAM3", "AAM1");
                 var tip = Pick(6, "AAM3", "AAM1");
-                // Update 0.35.4 DefaultPlayerLoadout cleanly to all 8 J-16 sets (avoids 7-vs-8 donor Multirole1 mismatch!)
+                var defaultArr = new[] { gun, bvr, bvr, mrm, mrm, srm, tip };
+
+                // Update 0.35.4 DefaultPlayerLoadout cleanly to exact J-16 7 sets (Sets 0..6, no TailHook!)
                 try
                 {
                     var defLo = new NuclearOption.SavedMission.Loadout();
@@ -813,21 +1017,52 @@ namespace J16Compat035
                     if (mList != null)
                     {
                         mList.Clear();
-                        foreach (var w in new[] { gun, bvr, bvr, mrm, mrm, srm, tip, null })
+                        for (int i = 0; i < setCount; i++)
+                        {
+                            var w = i < defaultArr.Length ? defaultArr[i] : null;
                             mList.Add(w != null ? new NuclearOption.SavedMission.Loadout.Mount(w) : new NuclearOption.SavedMission.Loadout.Mount());
+                        }
                         parms.DefaultPlayerLoadout = defLo;
                     }
                 }
                 catch { }
+
+                // Trim all StandardLoadouts cleanly to exact 7 sets (prevents any stale 8th TailHook slot!)
+                try
+                {
+                    if (parms.StandardLoadouts != null)
+                    {
+                        for (int s = 0; s < parms.StandardLoadouts.Length; s++)
+                        {
+                            var slo = parms.StandardLoadouts[s];
+                            if (slo == null || slo.loadout == null || slo.loadout.mounts == null) continue;
+                            while (slo.loadout.mounts.Count > setCount)
+                                slo.loadout.mounts.RemoveAt(slo.loadout.mounts.Count - 1);
+                            while (slo.loadout.mounts.Count < setCount)
+                                slo.loadout.mounts.Add(new NuclearOption.SavedMission.Loadout.Mount());
+                        }
+                    }
+                }
+                catch { }
+
                 var loadouts = GetField<IList>(parms, "loadouts");
                 if (loadouts != null && loadouts.Count > 0)
                 {
-                    var lo0 = loadouts[0];
-                    var weapons = GetField<IList>(lo0, "weapons");
-                    if (weapons != null)
+                    for (int li = 0; li < loadouts.Count; li++)
                     {
-                        weapons.Clear();
-                        foreach (var w in new[] { gun, bvr, bvr, mrm, mrm, srm, tip, null }) weapons.Add(w);
+                        var lo = loadouts[li];
+                        var weapons = lo != null ? GetField<IList>(lo, "weapons") : null;
+                        if (weapons == null) continue;
+                        if (li == 0)
+                        {
+                            weapons.Clear();
+                            for (int i = 0; i < setCount; i++)
+                                weapons.Add(i < defaultArr.Length ? defaultArr[i] : null);
+                        }
+                        else
+                        {
+                            while (weapons.Count > setCount) weapons.RemoveAt(weapons.Count - 1);
+                        }
                     }
                 }
             }
@@ -1029,9 +1264,10 @@ namespace J16Compat035
             if (string.IsNullOrEmpty(keyLow)) return true;
             if (keyLow.StartsWith("ewp_") || keyLow.StartsWith("aryx_") || keyLow.StartsWith("j16_")) return false;
             string[] stockPrefixes = {
-                "aam1", "aam2", "aam3", "aam4", "agm1", "agm_heavy", "arm1", "ashm1", "ashm2",
-                "bomb_", "cruisemissile", "gun_", "autocannon_", "turret_", "rocket",
-                "tailhook", "jammer", "radar", "fueltank", "droptank", "cargo", "troops", "nuclearbomb"
+                "aam1", "aam2", "aam3", "aam4", "agm1", "agm_", "agm68", "arm1", "ashm1", "ashm2", "ashm3",
+                "bomb_", "pab", "gbu", "gdm", "tusko", "lynchpin", "brimstone", "cruisemissile",
+                "gun_", "autocannon_", "turret_", "rocket", "s8", "s13", "ir_",
+                "tailhook", "jammer", "radar", "fueltank", "droptank", "cargo", "troops", "nuclearbomb", "nuke"
             };
             for (int i = 0; i < stockPrefixes.Length; i++)
                 if (keyLow.StartsWith(stockPrefixes[i], StringComparison.Ordinal)) return true;
@@ -1196,15 +1432,79 @@ namespace J16Compat035
             }
         }
 
+        private static int ComputeDonorMirrorSignature(Encyclopedia enc, out List<WeaponMount> mirroredMounts)
+        {
+            mirroredMounts = new List<WeaponMount>(64);
+            var seen = new HashSet<WeaponMount>();
+            int sig = enc.weaponMounts != null ? enc.weaponMounts.Count * 100003 : 0;
+            if (enc.aircraft == null) return sig;
+
+            // Mirror ONLY standard multirole/air-superiority/light fighter external non-bay stations!
+            // Any weapon pack supporting vanilla fighters (EWP, Aryx, future packs, future 0.35.x vanilla weapons)
+            // registers cleanly here, while foreign aircraft-exclusive junk (UH-60L/Centurion/CFA-44/stealth bays) NEVER leaks in!
+            string[] donorFighters = { "Multirole1", "Fighter1", "SmallFighter1" };
+            for (int d = 0; d < donorFighters.Length; d++)
+            {
+                for (int ai = 0; ai < enc.aircraft.Count; ai++)
+                {
+                    var def = enc.aircraft[ai];
+                    if (def == null || def.unitPrefab == null) continue;
+                    if (!string.Equals(def.jsonKey, donorFighters[d], StringComparison.OrdinalIgnoreCase)) continue;
+                    var dwm = def.unitPrefab.GetComponentInChildren<WeaponManager>(true);
+                    if (dwm == null || dwm.hardpointSets == null) continue;
+
+                    for (int si = 0; si < dwm.hardpointSets.Length; si++)
+                    {
+                        var dhs = dwm.hardpointSets[si];
+                        if (dhs == null || dhs.weaponOptions == null) continue;
+                        string hsName = (dhs.name ?? "").ToLowerInvariant();
+                        // Skip internal stealth bays, internal cannons & tailhook/utility sets
+                        if (hsName.Contains("bay") || hsName.Contains("internal") || hsName.Contains("gun") || hsName.Contains("cannon") || hsName.Contains("hook"))
+                            continue;
+                        // Skip sets whose hardpoints have bayDoors (internal weapons bay!)
+                        bool isBaySet = false;
+                        if (dhs.hardpoints != null)
+                        {
+                            for (int hi = 0; hi < dhs.hardpoints.Count; hi++)
+                            {
+                                var hp = dhs.hardpoints[hi];
+                                if (hp != null && hp.bayDoors != null && hp.bayDoors.Length > 0) { isBaySet = true; break; }
+                            }
+                        }
+                        if (isBaySet) continue;
+
+                        sig += dhs.weaponOptions.Count * (31 + d * 17 + si * 7);
+                        for (int wi = 0; wi < dhs.weaponOptions.Count; wi++)
+                        {
+                            var m = dhs.weaponOptions[wi];
+                            if (m == null || !seen.Add(m)) continue;
+                            mirroredMounts.Add(m);
+                        }
+                    }
+                }
+            }
+            return sig;
+        }
+
+        private static bool IsMultiplayerNetworkLegalMount(Encyclopedia enc, WeaponMount mount)
+        {
+            if (mount == null || enc == null || enc.weaponMounts == null) return false;
+            // Multiplayer VetLoadout / Mirage serialization requires the WeaponMount to exist in Encyclopedia.weaponMounts
+            // (and have LookupIndex assigned once Encyclopedia initializes)!
+            return enc.weaponMounts.Contains(mount);
+        }
+
         private static void EnsureThirdPartyWeaponPackMounts(Encyclopedia enc, GameObject prefab)
         {
             if (enc == null || enc.weaponMounts == null || prefab == null) return;
-            if (enc.weaponMounts.Count == _lastWeaponPackEncCount) return;
             var wm = prefab.GetComponentInChildren<WeaponManager>(true);
             if (wm == null || wm.hardpointSets == null || wm.hardpointSets.Length < 7) return;
 
+            int mirrorSig = ComputeDonorMirrorSignature(enc, out var donorExternalMounts);
+            if (enc.weaponMounts.Count == _lastWeaponPackEncCount && mirrorSig == _lastDonorMirrorSignature) return;
+
             // CRITICAL 0.35.4 FIX: Blueprinter 0.34 schema omits HardpointSet.massLimit/dimensions (default 0f at runtime!).
-            // Explicitly stamp J-16's real 12-station mass limits & clearance boxes live on Sets 1..6 before routing EWP weapons!
+            // Explicitly stamp J-16's real 12-station mass limits & clearance boxes live on Sets 1..6 before routing weapons!
             float[] stationMassLimits = { 500f, 2800f, 1800f, 3500f, 1900f, 900f, 420f, 250f };
             Vector3[] stationDims = {
                 new Vector3(0.4f, 0.4f, 2.0f),
@@ -1224,38 +1524,55 @@ namespace J16Compat035
                 if (hsInit.dimensions.sqrMagnitude < 0.01f) hsInit.dimensions = stationDims[si];
             }
 
-            string regMode = ExternalWeaponMode != null ? (ExternalWeaponMode.Value ?? "AllValidExternal").Trim() : "AllValidExternal";
+            string regMode = HardpointCompatMode != null ? (HardpointCompatMode.Value ?? "MirrorVanillaFighters").Trim() : "MirrorVanillaFighters";
             if (string.Equals(regMode, "Off", StringComparison.OrdinalIgnoreCase))
             {
                 _lastWeaponPackEncCount = enc.weaponMounts.Count;
+                _lastDonorMirrorSignature = mirrorSig;
                 return;
             }
+
+            bool mirrorMode     = string.Equals(regMode, "MirrorVanillaFighters", StringComparison.OrdinalIgnoreCase);
+            bool vanillaOnly    = string.Equals(regMode, "VanillaOnly", StringComparison.OrdinalIgnoreCase);
             bool knownPacksOnly = string.Equals(regMode, "KnownWeaponPacksOnly", StringComparison.OrdinalIgnoreCase);
 
-            // 1. Collect & deduplicate ALL valid external 3rd-party weapon mounts by (canonicalWeaponName, ammo)
-            //    Strictly skips info==null utility mounts (UH60L/CFA44), foreign aircraft pods (Centurion), stealth bays, etc.!
+            // Candidate source selection:
+            //   - MirrorVanillaFighters (Recommended default): ONLY legal external non-bay mounts already registered
+            //     on vanilla Multirole1 / Fighter1 / SmallFighter1 (includes ALL live 0.35.x vanilla weapons + EWP/Aryx/future packs,
+            //     while guaranteeing 0% pollution from foreign aircraft mods and 100% deterministic MP VetLoadout ordering!)
+            //   - VanillaOnly: ONLY stock vanilla external mounts from donor fighters (strictest vanilla MP compatibility!)
+            //   - AllValidExternal / KnownWeaponPacksOnly: full Encyclopedia scan with strict exclusion filter.
+            IEnumerable<WeaponMount> sourceMounts = (mirrorMode || vanillaOnly) ? (IEnumerable<WeaponMount>)donorExternalMounts : enc.weaponMounts;
+
+            // 1. Collect & deduplicate candidate external weapon mounts by (canonicalWeaponName, ammo)
             var bestGeneral = new Dictionary<string, (WeaponMount m, int score)>(StringComparer.OrdinalIgnoreCase);
             var bestWingtip = new Dictionary<string, (WeaponMount m, int score)>(StringComparer.OrdinalIgnoreCase);
             int skippedInvalid = 0;
 
-            foreach (var mount in enc.weaponMounts)
+            foreach (var mount in sourceMounts)
             {
                 if (mount == null) continue;
+                if (!IsMultiplayerNetworkLegalMount(enc, mount)) { skippedInvalid++; continue; }
+
                 string keyRaw = mount.jsonKey ?? "";
                 string key    = keyRaw.ToLowerInvariant();
-                if (string.IsNullOrEmpty(key) || IsStockVanillaMountKey(key)) continue;
+                if (string.IsNullOrEmpty(key)) continue;
+
+                bool isStock = IsStockVanillaMountKey(key);
+                if (vanillaOnly && !isStock) continue;
+                if (!mirrorMode && !vanillaOnly && isStock) continue;
+                if (knownPacksOnly && !IsKnownWeaponPackKey(key)) continue;
 
                 if (IsInvalidOrExcludedExternalMount(mount))
                 {
                     skippedInvalid++;
                     continue;
                 }
-                if (knownPacksOnly && !IsKnownWeaponPackKey(key)) continue;
 
                 string nm = (mount.mountName ?? "").ToLowerInvariant();
                 string wn = (mount.info.weaponName ?? mount.info.shortName ?? "").ToLowerInvariant();
 
-                // Strictly block internal stealth bays, 0-rail side bays, bomber rotary x4/x6/x8 bays, guns/hooks/cargo
+                // Strictly block internal stealth bays, 0-rail side bays, bomber rotary x6/x8 bays, guns/hooks/cargo
                 if (key.Contains("_bay") || key.Contains("baymount") || key.Contains("bay_")
                     || key.Contains("internal") || key.Contains("0rail") || key.Contains("bombbay")
                     || key.Contains("_x6") || key.Contains("_x8") || key.Contains("x6_") || key.Contains("x8_")
@@ -1269,33 +1586,33 @@ namespace J16Compat035
 
                 string fam = !string.IsNullOrEmpty(wn) ? wn : nm;
                 if (string.IsNullOrEmpty(fam)) fam = key;
-                // Normalize rack suffixes from display name so identical missiles collapse cleanly per ammo count
                 string dedupKey = fam.Trim() + "|x" + Mathf.Max(1, mount.ammo);
 
-                int sGen = ScoreExternalMountPreference(mount, forWingtip: false);
+                int sGen = ScoreExternalMountPreference(mount, forWingtip: false) + (isStock ? 150 : 0);
                 if (!bestGeneral.TryGetValue(dedupKey, out var curG) || sGen > curG.score)
                     bestGeneral[dedupKey] = (mount, sGen);
 
                 // Wingtip candidate: compact single-rail WVR IR AAM only (<= 290 kg, ammo == 1)
                 bool isCompactWvr = mount.ammo == 1 && mount.mass <= 290f && (
-                    key.Contains("pl10") || key.Contains("pl8") || key.Contains("pl5")
+                    key.StartsWith("aam1") || key.StartsWith("aam3")
+                    || key.Contains("pl10") || key.Contains("pl8") || key.Contains("pl5")
                     || key.Contains("r73") || key.Contains("r74") || key.Contains("r60")
                     || key.Contains("aim9") || key.Contains("aim132") || key.Contains("irist")
                     || key.Contains("python5") || key.Contains("ty90")
+                    || nm.Contains("mmr-s3") || nm.Contains("irm-s")
                     || nm.Contains("pl-10") || nm.Contains("pl-8") || nm.Contains("pl-5")
                     || nm.Contains("r-73") || nm.Contains("r-74") || nm.Contains("aim-9")
                     || nm.Contains("iris") || nm.Contains("asraam") || nm.Contains("python"));
                 if (isCompactWvr)
                 {
-                    int sTip = ScoreExternalMountPreference(mount, forWingtip: true);
+                    int sTip = ScoreExternalMountPreference(mount, forWingtip: true) + (isStock ? 150 : 0);
                     if (!bestWingtip.TryGetValue(dedupKey, out var curT) || sTip > curT.score)
                         bestWingtip[dedupKey] = (mount, sTip);
                 }
             }
 
-            // 2. Route deduplicated external weapons cleanly across J-16 Sets 1..6 by role & massLimit!
-            //    1=Centerline Tunnel (2800kg), 2=Under-Intake (1800kg), 3=Inner Wing Heavy (3500kg),
-            //    4=Mid Wing Multirole (1900kg), 5=Outer Wing AAM/Light (900kg), 6=Wingtip Rails (420kg)
+            // 2. Route deduplicated mounts deterministically across J-16 Sets 1..6 by role & massLimit!
+            //    Deterministic sorting by jsonKey guarantees identical weaponOptions order on MP host & client!
             int addedTotal = 0;
             var newlyAddedBySet = new Dictionary<int, List<WeaponMount>>();
             void TrackAdded(int sIdx, WeaponMount m)
@@ -1306,7 +1623,7 @@ namespace J16Compat035
 
             var generalOrdered = new List<WeaponMount>();
             foreach (var kv in bestGeneral) generalOrdered.Add(kv.Value.m);
-            generalOrdered.Sort((a, b) => string.Compare(a.mountName ?? a.jsonKey, b.mountName ?? b.jsonKey, StringComparison.OrdinalIgnoreCase));
+            generalOrdered.Sort((a, b) => string.Compare(a.jsonKey ?? a.mountName, b.jsonKey ?? b.mountName, StringComparison.OrdinalIgnoreCase));
 
             foreach (var mount in generalOrdered)
             {
@@ -1314,11 +1631,13 @@ namespace J16Compat035
                 string nm  = (mount.mountName ?? "").ToLowerInvariant();
                 float mass = mount.mass;
 
-                bool isWvr = mass <= 600f && (key.Contains("pl10") || key.Contains("pl8") || key.Contains("pl5")
+                bool isWvr = mass <= 600f && (key.StartsWith("aam1") || key.StartsWith("aam3")
+                    || key.Contains("pl10") || key.Contains("pl8") || key.Contains("pl5")
                     || key.Contains("r73") || key.Contains("r74") || key.Contains("r60")
                     || key.Contains("aim9") || key.Contains("aim132") || key.Contains("irist")
                     || key.Contains("python") || key.Contains("ty90") || nm.Contains("pl-10") || nm.Contains("r-73") || nm.Contains("aim-9"));
-                bool isBvr = mass <= 950f && (key.Contains("pl12") || key.Contains("pl15") || key.Contains("pl16")
+                bool isBvr = mass <= 950f && (key.StartsWith("aam2") || key.StartsWith("aam4")
+                    || key.Contains("pl12") || key.Contains("pl15") || key.Contains("pl16")
                     || key.Contains("r77") || key.Contains("r27") || key.Contains("aim120") || key.Contains("aim7")
                     || key.Contains("mica") || key.Contains("derby") || key.Contains("meteor")
                     || nm.Contains("pl-15") || nm.Contains("pl-16") || nm.Contains("pl-12") || nm.Contains("aim-120") || nm.Contains("r-77"));
@@ -1333,8 +1652,6 @@ namespace J16Compat035
                                  : isHeavyOrdnance ? new[] { 1, 3 }
                                  : new int[0];
 
-                // Under-Intake clearance guard (v14.0): keep tall x3/triple/quad heavy multi-racks (e.g. KH-38MT x3)
-                // OFF low-clearance Set 2 (Under-Intake) so single & twin stores always sit flush with >= 25cm tarmac clearance!
                 bool tooTallForIntake = mount.ammo >= 3 || key.Contains("triple") || key.Contains("_x3") || key.Contains("quad");
 
                 foreach (int sIdx in targetSets)
@@ -1359,7 +1676,7 @@ namespace J16Compat035
             {
                 var tipList = new List<WeaponMount>();
                 foreach (var kv in bestWingtip) tipList.Add(kv.Value.m);
-                tipList.Sort((a, b) => string.Compare(a.mountName ?? a.jsonKey, b.mountName ?? b.jsonKey, StringComparison.OrdinalIgnoreCase));
+                tipList.Sort((a, b) => string.Compare(a.jsonKey ?? a.mountName, b.jsonKey ?? b.mountName, StringComparison.OrdinalIgnoreCase));
                 foreach (var mount in tipList)
                 {
                     if (mount.mass <= hsTip.massLimit && !hsTip.weaponOptions.Contains(mount))
@@ -1375,8 +1692,9 @@ namespace J16Compat035
             ProbeAndQuarantineBlockingMounts(wm, newlyAddedBySet);
 
             _lastWeaponPackEncCount = enc.weaponMounts.Count;
+            _lastDonorMirrorSignature = mirrorSig;
             if (addedTotal > 0 || skippedInvalid > 0)
-                Log.LogInfo($"[J16WeaponPacks] Auto-registered {addedTotal} deduplicated external weapon slots across Sets 1-6 (mode={regMode}; {bestGeneral.Count} unique external, {bestWingtip.Count} wingtip WVR, skipped {skippedInvalid} invalid/excluded/utility mounts, quarantined={_quarantinedMountKeys.Count}).");
+                Log.LogInfo($"[J16Hardpoints] Synced {addedTotal} deterministic weapon slots across Sets 1-6 (mode={regMode}; donorPool={donorExternalMounts.Count}, unique={bestGeneral.Count}, wingtipWvr={bestWingtip.Count}, skipped={skippedInvalid}, quarantined={_quarantinedMountKeys.Count}).");
         }
 
         internal static List<UnitPart> CollectAllUnitParts(Aircraft ac)
@@ -1461,6 +1779,129 @@ namespace J16Compat035
                 if (fi != null) { fi.SetValue(obj, val); return; }
                 t = t.BaseType;
             }
+        }
+
+        private static MethodInfo _miRebuildSupportedTypes;
+        private static MethodInfo _miRebuildDockableApps;
+        private static MethodInfo _miSetVisorDockingAllowed;
+
+        internal static void EnsureVisorDockingEnabled()
+        {
+            try
+            {
+                var mgr = NuclearOption.PhysicalHUD.PhysicalHUDAppManager.i;
+                if (mgr != null)
+                {
+                    if (_miSetVisorDockingAllowed == null)
+                        _miSetVisorDockingAllowed = AccessTools.Method(typeof(NuclearOption.PhysicalHUD.PhysicalHUDAppManager), "SetVisorDockingAllowed");
+                    _miSetVisorDockingAllowed?.Invoke(mgr, new object[] { true });
+                }
+                if (NuclearOption.PhysicalHUD.PhysicalHMDCenter.i != null && !NuclearOption.PhysicalHUD.PhysicalHMDCenter.i.gameObject.activeSelf)
+                    NuclearOption.PhysicalHUD.PhysicalHMDCenter.i.gameObject.SetActive(true);
+                if (NuclearOption.PhysicalHUD.PhysicalHUDCenter.i != null && !NuclearOption.PhysicalHUD.PhysicalHUDCenter.i.gameObject.activeSelf)
+                    NuclearOption.PhysicalHUD.PhysicalHUDCenter.i.gameObject.SetActive(true);
+            }
+            catch { }
+        }
+
+        private static T EnsurePhysicalHudApp<T>(NuclearOption.PhysicalHUD.PhysicalHUDAppManager mgr, Aircraft aircraft, out bool cloned)
+            where T : NuclearOption.PhysicalHUD.PhysicalHUDApp
+        {
+            cloned = false;
+            var existing = mgr.GetComponentInChildren<T>(true);
+            if (existing != null) return existing;
+
+            string[] donorPaths =
+            {
+                "PhysicalHUDExtras/Fighter1_PhysicalHUDExtras",
+                "PhysicalHUDExtras/SmallFighter1_PhysicalHUDExtras",
+                "PhysicalHUDExtras/Multirole1_PhysicalHUDExtras",
+                "PhysicalHUDExtras/VTOLTrainer1_PhysicalHUDExtras"
+            };
+            for (int i = 0; i < donorPaths.Length; i++)
+            {
+                var prefab = Resources.Load<GameObject>(donorPaths[i]);
+                if (prefab == null) continue;
+                var srcComp = prefab.GetComponentInChildren<T>(true);
+                if (srcComp == null) continue;
+                var go = Instantiate(srcComp.gameObject, mgr.transform, false);
+                go.name = srcComp.gameObject.name;
+                go.transform.localPosition = prefab.transform.InverseTransformPoint(srcComp.transform.position);
+                go.transform.localRotation = Quaternion.Inverse(prefab.transform.rotation) * srcComp.transform.rotation;
+                go.transform.localScale = srcComp.transform.lossyScale;
+                go.SetActive(true);
+                var comp = go.GetComponent<T>();
+                if (comp != null)
+                {
+                    comp.enabled = true;
+                    comp.Initialize(aircraft);
+                    cloned = true;
+                    return comp;
+                }
+            }
+            return null;
+        }
+
+        internal static void EnsureJ16PhysicalHudHmdAdapters(NuclearOption.PhysicalHUD.PhysicalHUDAppManager mgr, Aircraft aircraft)
+        {
+            if (mgr == null || aircraft == null) return;
+            bool wpnCloned, cmCloned;
+            var wpn = EnsurePhysicalHudApp<NuclearOption.PhysicalHUD.PhysicalWeaponIndicator>(mgr, aircraft, out wpnCloned);
+            var cm  = EnsurePhysicalHudApp<NuclearOption.PhysicalHUD.PhysicalCounterMeasureIndicator>(mgr, aircraft, out cmCloned);
+
+            bool wpnPrevDock = false, cmPrevDock = false;
+            if (wpn != null)
+            {
+                wpnPrevDock = GetField<bool>(wpn, "dockToVisorWhenOffBoresight");
+                wpn.gameObject.SetActive(true);
+                wpn.enabled = true;
+                SetField(wpn, "dockToVisorWhenOffBoresight", true);
+            }
+            if (cm != null)
+            {
+                cmPrevDock = GetField<bool>(cm, "dockToVisorWhenOffBoresight");
+                cm.gameObject.SetActive(true);
+                cm.enabled = true;
+                SetField(cm, "dockToVisorWhenOffBoresight", true);
+            }
+
+            if (wpnCloned || cmCloned)
+            {
+                var allApps = mgr.GetComponentsInChildren<NuclearOption.PhysicalHUD.PhysicalHUDApp>(true);
+                SetField(mgr, "apps", allApps);
+                if (_miRebuildSupportedTypes == null)
+                    _miRebuildSupportedTypes = AccessTools.Method(typeof(NuclearOption.PhysicalHUD.PhysicalHUDAppManager), "RebuildSupportedTypes");
+                _miRebuildSupportedTypes?.Invoke(mgr, null);
+            }
+
+            if (_miRebuildDockableApps == null)
+                _miRebuildDockableApps = AccessTools.Method(typeof(NuclearOption.PhysicalHUD.PhysicalHUDAppManager), "RebuildDockableApps");
+            _miRebuildDockableApps?.Invoke(mgr, null);
+
+            EnsureVisorDockingEnabled();
+            mgr.RefreshSettings();
+            if (HUDAppManager.i != null) HUDAppManager.i.EvaluateGranularFallback();
+
+            Log?.LogInfo($"[J16HUD] PhysicalHUD HMD Weapons/CM adapted: wpn={(wpn != null ? (wpnCloned ? "cloned" : "present") : "null")}(prevDock={wpnPrevDock}->true), cm={(cm != null ? (cmCloned ? "cloned" : "present") : "null")}(prevDock={cmPrevDock}->true), hudWeapons={PlayerSettings.hudWeapons}.");
+        }
+
+        internal static void RefreshJ16HudWeaponsAndCm(Aircraft ac)
+        {
+            try
+            {
+                if (ac == null) return;
+                if (CombatHUD.i == null || CombatHUD.i.aircraft != ac) return;
+                EnsureVisorDockingEnabled();
+                if (NuclearOption.PhysicalHUD.PhysicalHUDAppManager.i != null)
+                    NuclearOption.PhysicalHUD.PhysicalHUDAppManager.i.RefreshSettings();
+                if (HUDAppManager.i != null)
+                {
+                    HUDAppManager.i.RefreshSettings();
+                    HUDAppManager.i.EvaluateGranularFallback();
+                }
+                CombatHUD.i.RefreshSettings();
+            }
+            catch { }
         }
 
         // =====================================================================
@@ -1590,19 +2031,12 @@ namespace J16Compat035
                 {
                     if (!IsJ16(aircraft) || __instance == null || __result == null) return;
 
-                    // Preserve native TailHook stow/deployment calibration on optional Set 7
+                    // Tail Hook cancelled on PLAAF J-16: destroy cleanly if any external loadout tries to spawn one
                     var th = __result.GetComponentInChildren<TailHook>(true);
                     if (th != null)
                     {
-                        __result.transform.localScale = new Vector3(0.92f, 0.92f, 1.0f);
-                        SetField(th, "aircraft", aircraft);
-                        var up = __result.GetComponentInParent<UnitPart>();
-                        if (up != null) SetField(th, "unitPart", up);
-                        SetField(th, "deployed", false);
-                        SetField(th, "deployedAmount", 0f);
-                        var hookTr = GetField<Transform>(th, "hook");
-                        if (hookTr != null) hookTr.localEulerAngles = new Vector3(GetField<float>(th, "stowedAngle"), 0f, 0f);
-                        th.enabled = true;
+                        __result.SetActive(false);
+                        Destroy(__result);
                         return;
                     }
 
@@ -1764,6 +2198,7 @@ namespace J16Compat035
                     fitter.RefreshAllHardpoints(__instance);
                     var gearComp = ac.GetComponent<J16GearLoadCompensator>();
                     if (gearComp != null) gearComp.NotifyLoadChanged(ac);
+                    RefreshJ16HudWeaponsAndCm(ac);
                 }
                 catch { }
             }
@@ -1796,6 +2231,8 @@ namespace J16Compat035
                         __instance.gameObject.AddComponent<J16GearLoadCompensator>();
                     if (__instance.GetComponent<J16RefuelPortV1>() == null)
                         __instance.gameObject.AddComponent<J16RefuelPortV1>();
+                    if (__instance.GetComponent<J16DragChuteController>() == null)
+                        __instance.gameObject.AddComponent<J16DragChuteController>();
                     if (__instance.GetComponent<J16CatgirlVoiceWarningController>() == null)
                         __instance.gameObject.AddComponent<J16CatgirlVoiceWarningController>();
                     if (__instance.GetComponent<J16OpticsZeroOcclusionGuard>() == null)
@@ -1842,6 +2279,24 @@ namespace J16Compat035
                 }
                 catch { }
                 return true;
+            }
+
+            // Native Canopy.OpenAmount fix for J-16: Canopy.get_OpenAmount() checks
+            // `firing && attachedPart.transform == ejectionTransform`, but on J-16 ejectionTransform
+            // is J16_Canopy_Hinge (not the cockpit AeroPart). Return 1.0f once jettisoned so BOTH
+            // vanilla cockpit acoustics AND Better Weather RainController.Listen() open cleanly!
+            [HarmonyPatch(typeof(Canopy), nameof(Canopy.OpenAmount), MethodType.Getter)]
+            [HarmonyPostfix]
+            private static void OnCanopyOpenAmountPostfix(Canopy __instance, ref float __result)
+            {
+                try
+                {
+                    if (__instance == null || __result >= 0.99f) return;
+                    if (!GetField<bool>(__instance, "firing")) return;
+                    var ac = __instance.GetComponentInParent<Aircraft>();
+                    if (IsJ16(ac)) __result = 1f;
+                }
+                catch { }
             }
 
             private static bool IsCockpitPart(UnitPart up)
@@ -2013,9 +2468,28 @@ namespace J16Compat035
                 catch { }
             }
 
-            // Hide vanilla Multirole1 PhysicalLoadingScreen ('[VeryLongAndVeryCoolAppName' placeholder bar):
-            // J-16 runs its own custom AVIC MFD boot sequence instead of vanilla TacScreen BootHandler,
-            // so otherwise PhysicalLoadingScreen stays frozen on the top of the 0.35.4 3D Physical HUD on runway spawn!
+            // Block vanilla Multirole1 BootHandler from running on J-16:
+            // J-16 uses its own AVIC MFD boot sequence; vanilla BootHandler.Start() otherwise calls
+            // PhysicalHUDAppManager.SetVisorDockingAllowed(false) & disables PhysicalHMDCenter on runway spawn!
+            [HarmonyPatch(typeof(BootHandler), "Start")]
+            [HarmonyPrefix]
+            private static bool OnBootHandlerStartPrefix(BootHandler __instance)
+            {
+                try
+                {
+                    Aircraft localAc;
+                    if (GameManager.GetLocalAircraft(out localAc) && IsJ16(localAc))
+                    {
+                        if (__instance != null) __instance.enabled = false;
+                        return false;
+                    }
+                }
+                catch { }
+                return true;
+            }
+
+            // Hide vanilla Multirole1 PhysicalLoadingScreen ('[VeryLongAndVeryCoolAppName' placeholder bar),
+            // clear PhysicalHUDRoot.LoadingScreen so visor docking is NEVER locked out on J-16!
             [HarmonyPatch(typeof(NuclearOption.PhysicalHUD.PhysicalLoadingScreen), nameof(NuclearOption.PhysicalHUD.PhysicalLoadingScreen.Initialize))]
             [HarmonyPostfix]
             private static void OnPhysicalLoadingScreenInitialize(NuclearOption.PhysicalHUD.PhysicalLoadingScreen __instance, Aircraft aircraft)
@@ -2023,9 +2497,35 @@ namespace J16Compat035
                 try
                 {
                     if (__instance != null && IsJ16(aircraft))
+                    {
                         __instance.gameObject.SetActive(false);
+                        if (NuclearOption.PhysicalHUD.PhysicalHUDRoot.i != null
+                            && NuclearOption.PhysicalHUD.PhysicalHUDRoot.i.LoadingScreen == __instance)
+                        {
+                            NuclearOption.PhysicalHUD.PhysicalHUDRoot.i.LoadingScreen = null;
+                        }
+                        EnsureVisorDockingEnabled();
+                    }
                 }
                 catch { }
+            }
+
+            // Full 0.35.4 HMD Adaptation for 'Weapons and countermeasures' setting (PlayerSettings.hudWeapons 0/1/2):
+            //   1. Guarantees PhysicalWeaponIndicator & PhysicalCounterMeasureIndicator exist on J-16 PhysicalHUDAppManager
+            //      (clones from live 0.35.4 Fighter1/SmallFighter1 PhysicalHUDExtras if missing from donor prefab!).
+            //   2. Enables dockToVisorWhenOffBoresight = true on BOTH indicators so they dock cleanly to PhysicalHMDCenter
+            //      (the pilot's HMD visor!) whenever looking off-boresight (> HMDDockAngle)!
+            //   3. Rebuilds supported types & dockable apps, ensures IsVisorDockingAllowed = true, and refreshes settings!
+            [HarmonyPatch(typeof(NuclearOption.PhysicalHUD.PhysicalHUDAppManager), nameof(NuclearOption.PhysicalHUD.PhysicalHUDAppManager.Initialize))]
+            [HarmonyPostfix]
+            private static void OnPhysicalHUDAppManagerInitialize(NuclearOption.PhysicalHUD.PhysicalHUDAppManager __instance, Aircraft aircraft)
+            {
+                try
+                {
+                    if (__instance == null || !IsJ16(aircraft)) return;
+                    EnsureJ16PhysicalHudHmdAdapters(__instance, aircraft);
+                }
+                catch (Exception ex) { Log?.LogWarning("[J16HUD] PhysicalHUD HMD adapt failed: " + ex.Message); }
             }
 
             // Guard CockpitWarningLights.Update using direct serialized 'aircraft' field (cockpit UnitPart unparents at spawn!)
@@ -2141,6 +2641,7 @@ namespace J16Compat035
                     var ctrl = aircraft.gameObject.GetComponent<J16CockpitDisplayController>()
                             ?? aircraft.gameObject.AddComponent<J16CockpitDisplayController>();
                     ctrl.Setup(aircraft, cockpit, __instance);
+                    RefreshJ16HudWeaponsAndCm(aircraft);
                 }
                 catch (Exception ex) { Log.LogError("[J16Cockpit] Display init failed: " + ex); }
             }
@@ -3420,6 +3921,8 @@ namespace J16Compat035
         private NozzleIrisRig _irisL, _irisR;
         private float _nozAngleRad;
         private float _nextIrisTime;
+        private float _nextLodSyncTime;
+        private float _lastLodSyncStamp;
 
         private float _oleoDeltaF, _oleoDeltaL, _oleoDeltaR;
         private float _gearRetract; // 0 = DOWN, 1 = UP
@@ -3430,7 +3933,7 @@ namespace J16Compat035
 
         // Zero-GC 16-Sector Mechanical Convergent-Divergent WS-15 Nozzle Petal Animator!
         // Locks forward collar (s <= 0.05) 0.000mm flush onto nacelle; hinges rigid turkey-feather petals
-        // in their local meridian (radial, axial) plane across Idle (+3.5°) -> MIL Dry (-12.5°) -> MAX AB (+7.5°)!
+        // in their local meridian (radial, axial) plane across Idle (-13.5°) -> MIL Dry (-9.5°) -> MAX AB (+6.5°)!
         private sealed class NozzleIrisRig
         {
             private Mesh _mesh;
@@ -3741,11 +4244,14 @@ namespace J16Compat035
             if (_rudPedalL != null) _rudPedalLBase = _rudPedalL.localPosition;
             if (_rudPedalR != null) _rudPedalRBase = _rudPedalR.localPosition;
 
-            // Initialize real articulated 16-sector WS-15 convergent-divergent nozzle rigs!
+            // Initialize real articulated 16-sector WS-15 convergent-divergent nozzle rigs (start tightly converged at Idle!)
             try
             {
                 _irisL = NozzleIrisRig.Create(_nozL, transform);
                 _irisR = NozzleIrisRig.Create(_nozR, transform);
+                _nozAngleRad = -13.5f * Mathf.Deg2Rad;
+                _irisL?.ApplyAngle(_nozAngleRad);
+                _irisR?.ApplyAngle(_nozAngleRad);
             }
             catch { }
 
@@ -3820,7 +4326,42 @@ namespace J16Compat035
         private void LateUpdate()
         {
             if (_ac == null || _ac.disabled) return;
-            float dt = Time.deltaTime;
+            float now = Time.time;
+            bool isPlayerCkp = (CameraStateManager.cameraMode == CameraMode.cockpit)
+                            && (CombatHUD.i != null && CombatHUD.i.aircraft == _ac);
+            float detail = _ac.displayDetail;
+
+            // Distant AI LOD Culling (v15.13): skip control surfaces, oleo raycasts, nozzle vertex uploads,
+            // intake fan spins & cockpit HOTAS on far-away jets!
+            if (!isPlayerCkp && detail < 0.18f)
+            {
+                if (now < _nextLodSyncTime) return;
+                float farDt = _lastLodSyncStamp > 0f ? Mathf.Clamp(now - _lastLodSyncStamp, 0.01f, 0.5f) : 0.25f;
+                _lastLodSyncStamp = now;
+                _nextLodSyncTime = now + 0.25f;
+                float tRet = IsGearRetracted() ? 1f : 0f;
+                if (Mathf.Abs(_gearRetract - tRet) > 0.001f)
+                {
+                    _gearRetract = Mathf.MoveTowards(_gearRetract, tRet, farDt * 0.42f);
+                    ApplyGearPose(_gearRetract);
+                }
+                return;
+            }
+            bool midLod = !isPlayerCkp && detail < 0.45f;
+            float dt;
+            if (midLod)
+            {
+                if (now < _nextLodSyncTime) return;
+                dt = _lastLodSyncStamp > 0f ? Mathf.Clamp(now - _lastLodSyncStamp, 0.01f, 0.20f) : 0.066f;
+                _lastLodSyncStamp = now;
+                _nextLodSyncTime = now + 0.066f; // 15 Hz on mid-distance AI J-16s
+            }
+            else
+            {
+                dt = Time.deltaTime;
+                _lastLodSyncStamp = now;
+            }
+
             var inp = _ac.GetInputs();
             float pitch = inp != null ? Mathf.Clamp(inp.pitch, -1f, 1f) : 0f;
             float roll  = inp != null ? Mathf.Clamp(inp.roll,  -1f, 1f) : 0f;
@@ -3833,42 +4374,46 @@ namespace J16Compat035
             _gearRetract = Mathf.MoveTowards(_gearRetract, targetRetract, dt * 0.42f);
             ApplyGearPose(_gearRetract);
 
-            // WeightOnWheel-gated oleo suspension tracker (v7.0 Takeoff-Detach Fix!):
-            //   - Only tracks ground contact while the leg physically bears aircraft weight (WeightOnWheel)!
-            //   - Clamps strictly to realistic mechanical oleo stroke [-0.075m, +0.26m] -> NEVER pulls lower piston out of upper strut!
-            //   - Smoothly decays to 0.00m on liftoff with ZERO 1-frame teleport snap!
-            void ApplyDirectTireGroundContact(LandingGear lg, Transform lowerPivot, Vector3 baseLocalPos, Transform wheelTr, float tireRadius, ref float smoothDelta)
+            // WeightOnWheel-gated oleo suspension tracker (v15.13: ZERO raycasts/math while airborne or gear retracted!)
+            bool needOleo = (_gearRetract < 0.05f && _ac.radarAlt < 2.2f && _ac.speed < 95f && (isPlayerCkp || detail >= 0.35f))
+                         || Mathf.Abs(_oleoDeltaF) > 0.0005f || Mathf.Abs(_oleoDeltaL) > 0.0005f || Mathf.Abs(_oleoDeltaR) > 0.0005f;
+            if (needOleo)
             {
-                if (lowerPivot == null || wheelTr == null || lowerPivot.parent == null) return;
-                lowerPivot.localPosition = baseLocalPos;
-                Vector3 baseWorldPos = lowerPivot.position;
-                Vector3 upW = transform.up;
-
-                float targetDelta = 0f;
-                bool legWeighted = (lg != null && lg.WeightOnWheel(0.002f)) || (_ac.radarAlt < 0.85f && _ac.speed < 25f);
-                if (legWeighted && _gearRetract < 0.01f && _ac.radarAlt < 2.2f)
+                void ApplyDirectTireGroundContact(LandingGear lg, Transform lowerPivot, Vector3 baseLocalPos, Transform wheelTr, float tireRadius, ref float smoothDelta)
                 {
-                    Vector3 nomBottomW = wheelTr.position - upW * tireRadius;
-                    Vector3 rayOrigin = nomBottomW + upW * 0.85f;
-                    if (Physics.Raycast(rayOrigin, -upW, out RaycastHit rh, 1.30f, PhysicsLayers.OnlySolid))
+                    if (lowerPivot == null || wheelTr == null || lowerPivot.parent == null) return;
+                    lowerPivot.localPosition = baseLocalPos;
+                    Vector3 baseWorldPos = lowerPivot.position;
+                    Vector3 upW = transform.up;
+
+                    float targetDelta = 0f;
+                    bool legWeighted = (lg != null && lg.WeightOnWheel(0.002f)) || (_ac.radarAlt < 0.85f && _ac.speed < 25f);
+                    if (legWeighted && _gearRetract < 0.01f && _ac.radarAlt < 2.2f)
                     {
-                        float groundDelta = Vector3.Dot(rh.point - nomBottomW, upW) - 0.010f;
-                        // Max downward droop strictly -7.5cm so chrome oleo piston ALWAYS stays engaged inside upper cylinder!
-                        targetDelta = Mathf.Clamp(groundDelta, -0.075f, +0.260f);
+                        Vector3 nomBottomW = wheelTr.position - upW * tireRadius;
+                        Vector3 rayOrigin = nomBottomW + upW * 0.85f;
+                        if (Physics.Raycast(rayOrigin, -upW, out RaycastHit rh, 1.30f, PhysicsLayers.OnlySolid))
+                        {
+                            float groundDelta = Vector3.Dot(rh.point - nomBottomW, upW) - 0.010f;
+                            // Max downward droop strictly -7.5cm so chrome oleo piston ALWAYS stays engaged inside upper cylinder!
+                            targetDelta = Mathf.Clamp(groundDelta, -0.075f, +0.260f);
+                        }
                     }
+                    float rate = (targetDelta == 0f) ? 10.0f : 24.0f;
+                    smoothDelta = Mathf.Lerp(smoothDelta, targetDelta, Mathf.Clamp01(dt * rate));
+                    if (Mathf.Abs(smoothDelta) > 0.0005f)
+                        lowerPivot.position = baseWorldPos + upW * smoothDelta;
+                    else
+                        smoothDelta = 0f;
                 }
-                float rate = (targetDelta == 0f) ? 10.0f : 24.0f;
-                smoothDelta = Mathf.Lerp(smoothDelta, targetDelta, Mathf.Clamp01(dt * rate));
-                if (Mathf.Abs(smoothDelta) > 0.0005f)
-                    lowerPivot.position = baseWorldPos + upW * smoothDelta;
+                try
+                {
+                    ApplyDirectTireGroundContact(_lgF, _lowerF, _lowerFBase, _wheelF, 0.302f, ref _oleoDeltaF);
+                    ApplyDirectTireGroundContact(_lgL, _lowerL, _lowerLBase, _wheelL, 0.515f, ref _oleoDeltaL);
+                    ApplyDirectTireGroundContact(_lgR, _lowerR, _lowerRBase, _wheelR, 0.515f, ref _oleoDeltaR);
+                }
+                catch { }
             }
-            try
-            {
-                ApplyDirectTireGroundContact(_lgF, _lowerF, _lowerFBase, _wheelF, 0.302f, ref _oleoDeltaF);
-                ApplyDirectTireGroundContact(_lgL, _lowerL, _lowerLBase, _wheelL, 0.515f, ref _oleoDeltaL);
-                ApplyDirectTireGroundContact(_lgR, _lowerR, _lowerRBase, _wheelR, 0.515f, ref _oleoDeltaR);
-            }
-            catch { }
 
             // 2. Nose-wheel steering animation (1:1 synced with native LandingGear.steeringAngle & rudder input!)
             if (_lowerFSteer != null)
@@ -3971,47 +4516,49 @@ namespace J16Compat035
             }
 
             // 5. Real Articulated 16-Sector WS-15 Convergent-Divergent Nozzle Petals + Intake Fan Spin!
-            float targetNozDeg;
-            if (thr <= 0.08f)
-                targetNozDeg = 3.5f;
-            else if (thr <= 0.88f)
-                targetNozDeg = Mathf.Lerp(3.5f, -12.5f, (thr - 0.08f) / 0.80f);
-            else
-                targetNozDeg = Mathf.Lerp(-12.5f, +7.5f, (thr - 0.88f) / 0.12f) + Mathf.Sin(Time.time * 24f) * 0.25f;
+            //    v15.13 LOD: skip CPU vertex deformation & intake fans when player is inside own cockpit or jet is distant!
+            if (!isPlayerCkp && !midLod && detail >= 0.40f)
+            {
+                float targetNozDeg;
+                if (thr <= 0.85f)
+                    targetNozDeg = Mathf.Lerp(-13.5f, -9.5f, thr / 0.85f);
+                else
+                    targetNozDeg = Mathf.Lerp(-9.5f, +6.5f, (thr - 0.85f) / 0.15f) + Mathf.Sin(now * 24f) * 0.25f;
 
-            _nozAngleRad = Mathf.Lerp(_nozAngleRad, targetNozDeg * Mathf.Deg2Rad, Mathf.Clamp01(dt * 7.5f));
-            if (Time.time >= _nextIrisTime)
-            {
-                _nextIrisTime = Time.time + 0.033f;
-                _irisL?.ApplyAngle(_nozAngleRad);
-                _irisR?.ApplyAngle(_nozAngleRad);
+                _nozAngleRad = Mathf.Lerp(_nozAngleRad, targetNozDeg * Mathf.Deg2Rad, Mathf.Clamp01(dt * 7.5f));
+                if (now >= _nextIrisTime)
+                {
+                    _nextIrisTime = now + 0.040f; // 25 Hz smooth hydraulic iris
+                    _irisL?.ApplyAngle(_nozAngleRad);
+                    _irisR?.ApplyAngle(_nozAngleRad);
+                }
+                _fanAngle = (_fanAngle + (360f + thr * 2800f) * dt) % 360f;
+                if (_fanL != null) _fanL.localRotation = Quaternion.AngleAxis(_fanAngle, _axFanL);
+                if (_fanR != null) _fanR.localRotation = Quaternion.AngleAxis(-_fanAngle, _axFanR);
             }
-            _fanAngle = (_fanAngle + (360f + thr * 2800f) * dt) % 360f;
-            if (_fanL != null) _fanL.localRotation = Quaternion.AngleAxis(_fanAngle, _axFanL);
-            if (_fanR != null) _fanR.localRotation = Quaternion.AngleAxis(-_fanAngle, _axFanR);
 
-            // 6. REAL Sculpted Su-30 / J-16 HOTAS Animation:
-            //    * Stick pivots smoothly out of real 8-rib rubber boot
-            //    * Twin Su-30 throttles SLIDE LINEARLY forward along horizontal steel guide rail (+subtle wrist tilt)
-            //    * Cast-metal Flanker rudder pedals translate push-pull with yaw & tilt forward with toe-brakes!
-            if (_stick != null)
-                _stick.localRotation = Quaternion.AngleAxis(pitch * 13f, _axStickR) * Quaternion.AngleAxis(-roll * 13f, _axStickF);
-            if (_throttle != null)
+            // 6. REAL Sculpted Su-30 / J-16 HOTAS Animation (ONLY when player is sitting in THIS cockpit!):
+            if (isPlayerCkp)
             {
-                _throttle.localPosition = _throttleBase + _axThrFwd * Mathf.Lerp(-0.045f, +0.065f, thr);
-                _throttle.localRotation = Quaternion.AngleAxis(Mathf.Lerp(-5f, +6f, thr), _axThrR);
-            }
-            if (_gearLever != null)
-                _gearLever.localRotation = Quaternion.AngleAxis(!IsGearRetracted() ? 18f : -18f, _axGearLevR);
-            if (_rudPedalL != null)
-            {
-                _rudPedalL.localPosition = _rudPedalLBase + _axPedalLFwd * (-yaw * 0.055f);
-                _rudPedalL.localRotation = Quaternion.AngleAxis(wheelBrk * 16f, _axPedalLR);
-            }
-            if (_rudPedalR != null)
-            {
-                _rudPedalR.localPosition = _rudPedalRBase + _axPedalRFwd * (+yaw * 0.055f);
-                _rudPedalR.localRotation = Quaternion.AngleAxis(wheelBrk * 16f, _axPedalRR);
+                if (_stick != null)
+                    _stick.localRotation = Quaternion.AngleAxis(pitch * 13f, _axStickR) * Quaternion.AngleAxis(-roll * 13f, _axStickF);
+                if (_throttle != null)
+                {
+                    _throttle.localPosition = _throttleBase + _axThrFwd * Mathf.Lerp(-0.045f, +0.065f, thr);
+                    _throttle.localRotation = Quaternion.AngleAxis(Mathf.Lerp(-5f, +6f, thr), _axThrR);
+                }
+                if (_gearLever != null)
+                    _gearLever.localRotation = Quaternion.AngleAxis(!IsGearRetracted() ? 18f : -18f, _axGearLevR);
+                if (_rudPedalL != null)
+                {
+                    _rudPedalL.localPosition = _rudPedalLBase + _axPedalLFwd * (-yaw * 0.055f);
+                    _rudPedalL.localRotation = Quaternion.AngleAxis(wheelBrk * 16f, _axPedalLR);
+                }
+                if (_rudPedalR != null)
+                {
+                    _rudPedalR.localPosition = _rudPedalRBase + _axPedalRFwd * (+yaw * 0.055f);
+                    _rudPedalR.localRotation = Quaternion.AngleAxis(wheelBrk * 16f, _axPedalRR);
+                }
             }
         }
 
@@ -4033,141 +4580,66 @@ namespace J16Compat035
     // (J16MountAutoFitter upgraded to v13.1 EWP-Aware PylonGuard + 3D Bounds Auto-Fitter + JSON Config below!)
 
     // =========================================================================
-    // 10. J-16 CINEMATIC FLANKER VOLUMETRIC AIRFLOW & LERX VORTEX CONTROLLER (v15.1)
-    //     Complete DCS / War Thunder-Grade Aerodynamic Condensation System:
-    //       1. Properly calibrated native VaporEffect (preserves 5-key transonic Mach shock cone,
-    //          silky wingtip vortices at exact rail tips, translucent wispy wingVapor — zero boxy puffs!)
-    //       2. Dual-shell procedural curved LERX Strake Vortex Cores + Outer Swirling Mantles
-    //          anchored to the J-16 LERX apex (±1.06, +0.34, +4.25) -> twin tails (±1.68, +0.86, -5.85),
-    //          dynamically bending upward with live AoA & sideways with sideslip, scrolling aft at
-    //          true airspeed with counter-rotating helical spin and seamless wispy turbulent streaks!
-    //       3. Airfoil-hugging swept 42° over-wing condensation blankets for high-G / high-AoA turns!
-    //       4. World-space stretched-billboard wake tendrils curving organically behind high-G turns!
-    //       5. Sun / Sunset / Night adaptive vapor lighting (ZERO neon glow in the dark!).
+    // 10. J-16 VANILLA-FIRST PRECISION FLANKER AIRFLOW SYSTEM (v15.9)
+    //     Modeled 1-to-1 on Vanilla Nuclear Option 0.35.4 FS-20 Vortex (`SmallFighter1`):
+    //       1. 100% Pure Vanilla Wingtip Vortices (`wingtipvortex_L/R` cloned verbatim from
+    //          live `SmallFighter1`, 1 PS per side = ZERO zigzag, full vanilla length & crispness!)
+    //       2. 100% Pure Vanilla Over-Wing Translucent Condensation Mist (`wingVapor_L/R` cloned
+    //          verbatim from live `SmallFighter1` — untouched `CloudAware/Particles/Lit` + native
+    //          `VaporEmitter` `localSpace=true` at 2 swept stations per wing, subsonic -> Mach 2.2!)
+    //       3. 100% Pure Vanilla Transonic Prandtl-Glauert Vapor Cone (`vaporCone` cloned verbatim
+    //          from live `SmallFighter1` with widened Mach 0.955-1.045 & supersonic high-G curve!)
+    //       4. 100% Pure Vanilla Twin WS-15 High-Altitude Contrails (`contrail=true`, 7.5-13.5 km!)
+    //       5. Conformal Silky Curved LERX Strake Vortices (`J16_LERX_Silk_L/R`, 3-vane volumetric
+    //          star ribbons hugging J-16's LERX -> wing-root -> twin-tail S-curve with fast-flowing
+    //          silky Gaussian vortex texture, soft-particle depth fade, dynamic AoA lift & length!)
     // =========================================================================
     public class J16AirflowVortexController : MonoBehaviour
     {
-        private static Texture2D _sharedWispyTex;
-        private static Texture2D _sharedWakeTex;
+        private const int SilkSegs  = 20;
+        private const int SilkVanes = 3; // 0, 60, 120 deg intersecting volumetric star ribbons
+
+        private static Texture2D _lerxSilkTex;
+        private static bool _donorLoggedOnce;
 
         private Aircraft _ac;
+        private bool _rebuilt;
+        private bool _velInit;
         private Vector3 _prevVelW;
         private float _measG = 1f;
-        private bool _velInit;
-        private float _lerxAlpha;
-        private float _wingAlpha;
         private float _smAoaDeg;
         private float _smBetaDeg;
-        private float _uvFlowV;
-        private float _uvSpinU;
+        private float _lerxI;
+        private float _uvScroll;
+        private float _nextSilkMeshTime;
 
-        private sealed class VortexTubeRig
-        {
-            public GameObject Go;
-            public Mesh Mesh;
-            public MeshRenderer Mr;
-            public Material Mat;
-            public Vector3[] Verts;
-            public int Rings;
-            public int Segs;
-            public float SideSign; // -1 = Left (Port), +1 = Right (Starboard)
-            public float RadiusScale;
-            public float BaseAlpha;
-            public float SpinSpeed;
-            public float FlowScale;
-        }
-
-        private VortexTubeRig _coreL, _coreR, _mantleL, _mantleR;
-        private MeshRenderer _sheetL, _sheetR;
-        private Material _sheetMatL, _sheetMatR;
-        private Mesh _sheetMeshL, _sheetMeshR;
-        private ParticleSystem _wakeL, _wakeR;
-        private Material _wakeMat;
+        private Material _lerxSilkMat;
+        private Mesh _silkMeshL, _silkMeshR;
+        private MeshRenderer _silkMrL, _silkMrR;
+        private Vector3[] _vertsL, _vertsR;
+        private Color32[] _colsL, _colsR;
+        private Vector3[] _ptsBuf;
 
         private void Awake() => _ac = GetComponent<Aircraft>();
 
         private void Start()
         {
-            if (_ac == null) return;
-            TuneNativeVaporEffect();
-            BuildVolumetricFlankerVortexSystem();
+            if (_ac == null || _rebuilt) return;
+            _rebuilt = true;
+            BuildVanillaFirstAirflow();
         }
 
         private void OnDestroy()
         {
-            void FreeTube(VortexTubeRig r)
-            {
-                if (r == null) return;
-                if (r.Mesh != null) Destroy(r.Mesh);
-                if (r.Mat  != null) Destroy(r.Mat);
-            }
-            FreeTube(_coreL); FreeTube(_coreR); FreeTube(_mantleL); FreeTube(_mantleR);
-            if (_sheetMeshL != null) Destroy(_sheetMeshL);
-            if (_sheetMeshR != null) Destroy(_sheetMeshR);
-            if (_sheetMatL  != null) Destroy(_sheetMatL);
-            if (_sheetMatR  != null) Destroy(_sheetMatR);
-            if (_wakeMat    != null) Destroy(_wakeMat);
+            if (_lerxSilkMat != null) Destroy(_lerxSilkMat);
+            if (_silkMeshL != null) Destroy(_silkMeshL);
+            if (_silkMeshR != null) Destroy(_silkMeshR);
         }
 
-        private void TuneNativeVaporEffect()
+        private static float Hash2D(int x, int y, int px, int py, int seed)
         {
-            try
-            {
-                var ve = GetComponentInChildren<VaporEffect>(true);
-                if (ve == null) return;
-                var emitters = J16Compat035Plugin.GetField<VaporEmitter[]>(ve, "emitters");
-                if (emitters == null) return;
-                foreach (var em in emitters)
-                {
-                    if (em == null) continue;
-                    bool isTrans = J16Compat035Plugin.GetField<bool>(em, "transonic");
-                    bool isContr = J16Compat035Plugin.GetField<bool>(em, "contrail");
-                    bool isLocal = J16Compat035Plugin.GetField<bool>(em, "localSpace");
-                    if (isContr) continue;
-
-                    if (isTrans)
-                    {
-                        // Preserve vanilla's 5-key transonic curve (Emit writes keys[2..4] from speedOfSound!)
-                        J16Compat035Plugin.SetField(em, "opacity", 0.44f);
-                        J16Compat035Plugin.SetField(em, "emitFrequency", 70f);
-                    }
-                    else if (!isLocal)
-                    {
-                        // Wingtip vortices (world space): crisp silky high-G tip trails!
-                        J16Compat035Plugin.SetField(em, "minSpeed", 68f);
-                        J16Compat035Plugin.SetField(em, "opacity", 0.72f);
-                        J16Compat035Plugin.SetField(em, "emitFrequency", 26f);
-                        var tipCurve = new AnimationCurve(
-                            new Keyframe(1.0f,   200.0f),
-                            new Keyframe(68.0f,   11.5f),
-                            new Keyframe(195.0f,   6.8f),
-                            new Keyframe(520.0f,   3.4f)
-                        );
-                        J16Compat035Plugin.SetField(em, "alphaThresholdVelocity", tipCurve);
-                    }
-                    else
-                    {
-                        // Over-wing native vapor (local space): subtle soft mist complementing our volumetric wing sheet!
-                        J16Compat035Plugin.SetField(em, "minSpeed", 92f);
-                        J16Compat035Plugin.SetField(em, "opacity", 0.24f);
-                        J16Compat035Plugin.SetField(em, "emitFrequency", 72f);
-                        var wingCurve = new AnimationCurve(
-                            new Keyframe(85.0f,  200.0f),
-                            new Keyframe(115.0f,  13.5f),
-                            new Keyframe(220.0f,   8.0f),
-                            new Keyframe(480.0f,   4.8f)
-                        );
-                        J16Compat035Plugin.SetField(em, "alphaThresholdVelocity", wingCurve);
-                    }
-                }
-            }
-            catch { }
-        }
-
-        private static float Hash2D(int x, int y, int periodX, int periodY, int seed)
-        {
-            x = ((x % periodX) + periodX) % periodX;
-            y = ((y % periodY) + periodY) % periodY;
+            x = ((x % px) + px) % px;
+            y = ((y % py) + py) % py;
             int n = x * 374761393 + y * 668265263 + seed * 1442695041;
             n = (n ^ (n >> 13)) * 1274126177;
             return ((n ^ (n >> 16)) & 0x7FFFFFFF) / 2147483647f;
@@ -4187,335 +4659,589 @@ namespace J16Compat035
             return Mathf.Lerp(Mathf.Lerp(c00, c10, tx), Mathf.Lerp(c01, c11, tx), ty);
         }
 
-        private static Texture2D GetWispyVortexTex()
+        // 512x256 Seamless Silky LERX Vortex Texture (U = fast aft laminar->wispy flow, V = Gaussian core + soft halo)
+        private static void EnsureLerxSilkTexture()
         {
-            if (_sharedWispyTex != null) return _sharedWispyTex;
-            const int sz = 256;
-            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, true)
+            if (_lerxSilkTex != null) return;
+            const int w = 512, h = 256;
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
             {
-                name = "Tex_J16_WispyVortex",
-                wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Bilinear
-            };
-            var px = new Color32[sz * sz];
-            for (int y = 0; y < sz; y++)
-            {
-                float v = y / (float)sz;
-                for (int x = 0; x < sz; x++)
+                float v = y / (float)(h - 1);
+                float dist = Mathf.Abs(2f * v - 1f); // 0 at center core, 1 at ribbon edges
+                // Razor-smooth luminous silky core + gentle outer misty halo (ZERO hard rectangle edge!)
+                float core = Mathf.Pow(Mathf.Clamp01(1f - dist), 2.85f);
+                float halo = Mathf.Pow(Mathf.Clamp01(1f - dist), 1.35f) * 0.28f;
+                float edgeZero = Mathf.SmoothStep(1.00f, 0.78f, dist);
+
+                for (int x = 0; x < w; x++)
                 {
-                    float u = x / (float)sz;
-                    // Seamless helical-stretched fibrous vapor streaks (high freq around circumference U, elongated along flow V!)
-                    float uTw = u + v * 0.50f;
-                    float n1 = TileNoise(uTw, v, 4,  2, 11);
-                    float n2 = TileNoise(uTw, v, 8,  4, 29);
-                    float n3 = TileNoise(uTw, v, 16, 8, 53);
-                    float n4 = TileNoise(u,   v, 24, 6, 89);
-                    float fbm = n1 * 0.44f + n2 * 0.28f + n3 * 0.17f + n4 * 0.11f;
-                    float wisp = Mathf.SmoothStep(0.24f, 0.84f, fbm);
-                    // Bright silk highlight in dense vortex core + clean feathered alpha!
-                    byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Pow(wisp, 1.15f) * 255f), 0, 255);
-                    byte c = (byte)Mathf.Clamp(Mathf.RoundToInt((0.86f + 0.14f * wisp) * 255f), 0, 255);
-                    px[y * sz + x] = new Color32(c, c, 255, a);
+                    float u = x / (float)w;
+                    // Fine elongated laminar flow striations + subtle delicate vortex wisps (seamless in U!)
+                    float n1 = TileNoise(u, v, 4,  10, 19);
+                    float n2 = TileNoise(u, v, 8,  20, 47);
+                    float n3 = TileNoise(u, v, 16, 36, 89);
+                    float flow = n1 * 0.50f + n2 * 0.32f + n3 * 0.18f;
+
+                    // Core stays ultra-silky & continuous; outer halo shows delicate wispy filaments!
+                    float coreMod = Mathf.Lerp(0.84f, 1.00f, flow);
+                    float haloMod = Mathf.SmoothStep(0.22f, 0.88f, flow);
+                    float alpha   = Mathf.Clamp01((core * coreMod + halo * haloMod) * edgeZero);
+
+                    byte rgb = (byte)Mathf.Clamp(Mathf.RoundToInt((0.94f + 0.06f * core) * 255f), 0, 255);
+                    byte a   = (byte)Mathf.Clamp(Mathf.RoundToInt(alpha * 255f), 0, 255);
+                    px[y * w + x] = new Color32(rgb, rgb, 255, a);
                 }
             }
-            tex.SetPixels32(px);
-            tex.Apply(true, true);
-            _sharedWispyTex = tex;
-            return tex;
-        }
-
-        private static Texture2D GetSoftWakeTex()
-        {
-            if (_sharedWakeTex != null) return _sharedWakeTex;
-            const int sz = 128;
-            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, true)
+            _lerxSilkTex = new Texture2D(w, h, TextureFormat.RGBA32, true)
             {
-                name = "Tex_J16_SoftWake",
-                wrapMode = TextureWrapMode.Clamp,
+                name = "Tex_J16_LERX_SilkVortex",
+                wrapModeU = TextureWrapMode.Repeat,
+                wrapModeV = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear
             };
-            var px = new Color32[sz * sz];
-            float half = (sz - 1) * 0.5f;
-            for (int y = 0; y < sz; y++)
-            for (int x = 0; x < sz; x++)
-            {
-                float dx = (x - half) / half;
-                float dy = (y - half) / half;
-                float r = Mathf.Sqrt(dx * dx + dy * dy);
-                float radial = Mathf.Pow(Mathf.Clamp01(1f - r), 2.3f);
-                float n = 0.65f + 0.35f * TileNoise(x / (float)sz, y / (float)sz, 6, 6, 41);
-                byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(radial * n * 255f), 0, 255);
-                px[y * sz + x] = new Color32(255, 255, 255, a);
-            }
-            tex.SetPixels32(px);
-            tex.Apply(true, true);
-            _sharedWakeTex = tex;
-            return tex;
+            _lerxSilkTex.SetPixels32(px);
+            _lerxSilkTex.Apply(true, true);
         }
 
-        private static Material CreateVaporMat(string name, Texture2D tex, int renderQueue, bool doubleSided)
+        private static VaporEffect FindLiveVanillaDonorVapor(out string donorKey, params string[] prefOrder)
         {
-            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                     ?? Shader.Find("Particles/Standard Unlit")
-                     ?? Shader.Find("Universal Render Pipeline/Unlit");
-            var m = new Material(sh) { name = name };
-            if (m.HasProperty("_BaseMap"))  m.SetTexture("_BaseMap", tex);
-            if (m.HasProperty("_MainTex"))  m.SetTexture("_MainTex", tex);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0f));
-            if (m.HasProperty("_Color"))     m.SetColor("_Color", new Color(1f, 1f, 1f, 0f));
-            if (m.HasProperty("_Surface"))   m.SetFloat("_Surface", 1f);
-            if (m.HasProperty("_Blend"))     m.SetFloat("_Blend", 0f);
-            if (m.HasProperty("_SrcBlend"))  m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-            if (m.HasProperty("_DstBlend"))  m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-            if (m.HasProperty("_ZWrite"))    m.SetInt("_ZWrite", 0);
-            if (m.HasProperty("_Cull"))      m.SetInt("_Cull", doubleSided ? 0 : 2);
-            if (m.HasProperty("_SoftParticlesEnabled")) m.SetFloat("_SoftParticlesEnabled", 0f);
-            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            m.renderQueue = renderQueue;
-            return m;
-        }
-
-        private VortexTubeRig CreateLerxTube(string name, float sideSign, float radiusScale, float baseAlpha, float spinSpeed, float flowScale, int renderQueue)
-        {
-            const int rings = 15;
-            const int segs  = 10;
-            int vCount = rings * (segs + 1);
-            var verts  = new Vector3[vCount];
-            var uvs    = new Vector2[vCount];
-            var cols   = new Color32[vCount];
-            var tris   = new int[(rings - 1) * segs * 6];
-
-            for (int i = 0; i < rings; i++)
+            donorKey = "(none)";
+            var enc = Encyclopedia.i;
+            if (enc == null || enc.aircraft == null) return null;
+            for (int p = 0; p < prefOrder.Length; p++)
             {
-                float s = i / (float)(rings - 1);
-                // Smooth longitudinal envelope: crisp fade-in at LERX apex, lush body over wing/tails, soft feathered dissolution!
-                float envIn  = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.00f, 0.14f, s));
-                float envOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.56f, 1.00f, s));
-                float alpha  = Mathf.Clamp01(envIn * envOut);
-                byte aByte   = (byte)Mathf.RoundToInt(alpha * 255f);
-
-                for (int j = 0; j <= segs; j++)
+                for (int i = 0; i < enc.aircraft.Count; i++)
                 {
-                    int idx = i * (segs + 1) + j;
-                    float u = j / (float)segs;
-                    uvs[idx]  = new Vector2(u * 1.5f, s * 2.4f);
-                    cols[idx] = new Color32(255, 255, 255, aByte);
+                    var def = enc.aircraft[i];
+                    if (def == null || def.unitPrefab == null) continue;
+                    if (!string.Equals(def.jsonKey, prefOrder[p], StringComparison.OrdinalIgnoreCase)) continue;
+                    var ve = def.unitPrefab.GetComponentInChildren<VaporEffect>(true);
+                    if (ve != null) { donorKey = def.jsonKey; return ve; }
                 }
             }
+            return null;
+        }
+
+        private static VaporEmitter FindAnyVanillaContrailDonor()
+        {
+            var enc = Encyclopedia.i;
+            if (enc == null || enc.aircraft == null) return null;
+            for (int i = 0; i < enc.aircraft.Count; i++)
+            {
+                var def = enc.aircraft[i];
+                if (def == null || def.unitPrefab == null) continue;
+                var ve = def.unitPrefab.GetComponentInChildren<VaporEffect>(true);
+                if (ve == null) continue;
+                var ems = J16Compat035Plugin.GetField<VaporEmitter[]>(ve, "emitters");
+                if (ems == null) continue;
+                for (int j = 0; j < ems.Length; j++)
+                {
+                    if (ems[j] != null && ems[j].particles != null && J16Compat035Plugin.GetField<bool>(ems[j], "contrail"))
+                        return ems[j];
+                }
+            }
+            return null;
+        }
+
+        private static AnimationCurve MakeLinearCurve(params Keyframe[] keys)
+        {
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float inT = 0f, outT = 0f;
+                if (i > 0)
+                {
+                    float dt = keys[i].time - keys[i - 1].time;
+                    inT = Mathf.Abs(dt) > 1e-4f ? (keys[i].value - keys[i - 1].value) / dt : 0f;
+                }
+                if (i < keys.Length - 1)
+                {
+                    float dt = keys[i + 1].time - keys[i].time;
+                    outT = Mathf.Abs(dt) > 1e-4f ? (keys[i + 1].value - keys[i].value) / dt : 0f;
+                }
+                keys[i].inTangent = inT;
+                keys[i].outTangent = outT;
+                keys[i].weightedMode = WeightedMode.None;
+            }
+            return new AnimationCurve(keys);
+        }
+
+        private Transform ResolveAnchorParent(string partName)
+        {
+            if (_ac != null && _ac.partLookup != null && !string.IsNullOrEmpty(partName))
+            {
+                for (int i = 0; i < _ac.partLookup.Count; i++)
+                {
+                    var up = _ac.partLookup[i];
+                    if (up != null && string.Equals(up.gameObject.name, partName, StringComparison.OrdinalIgnoreCase))
+                        return up.transform;
+                }
+            }
+            return transform;
+        }
+
+        private Transform CreateAnchor(string name, Vector3 aircraftLocalPos, string partParentName = null)
+        {
+            Transform parent = !string.IsNullOrEmpty(partParentName) ? ResolveAnchorParent(partParentName) : transform;
+            var go = new GameObject(name);
+            Vector3 worldPos = transform.TransformPoint(aircraftLocalPos);
+            go.transform.SetParent(parent, false);
+            go.transform.position = worldPos;
+            go.transform.rotation = transform.rotation;
+            return go.transform;
+        }
+
+        private static void StripClonedScripts(GameObject go)
+        {
+            var mbs = go.GetComponentsInChildren<MonoBehaviour>(true);
+            for (int i = 0; i < mbs.Length; i++)
+                if (mbs[i] != null) Destroy(mbs[i]);
+        }
+
+        // Clones a live vanilla localSpace=true ParticleSystem (wingVapor / vaporCone) 100% VERBATIM
+        // preserving its exact CloudAware/Particles/Lit material, ShapeModule, Emission, ColorOverLifetime & StartColor!
+        private VaporEmitter ClonePureVanillaLocalEmitter(
+            VaporEmitter donor, string goName, Vector3 aircraftLocalPos, string partParentName,
+            float sizeMul, float speedMul, bool isTransonic, AnimationCurve curve)
+        {
+            if (donor == null || donor.particles == null) return null;
+            Transform parent = !string.IsNullOrEmpty(partParentName) ? ResolveAnchorParent(partParentName) : transform;
+            var cloneGo = Instantiate(donor.particles.gameObject, parent, false);
+            cloneGo.name = goName;
+            cloneGo.SetActive(true);
+            StripClonedScripts(cloneGo);
+            cloneGo.transform.position = transform.TransformPoint(aircraftLocalPos);
+            cloneGo.transform.rotation = transform.rotation;
+            cloneGo.transform.localScale = Vector3.one;
+
+            var ps = cloneGo.GetComponent<ParticleSystem>();
+            if (ps == null) { Destroy(cloneGo); return null; }
+
+            var main = ps.main;
+            if (Mathf.Abs(sizeMul - 1f) > 0.01f)  main.startSizeMultiplier  *= sizeMul;
+            if (Mathf.Abs(speedMul - 1f) > 0.01f) main.startSpeedMultiplier *= speedMul;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            // In vanilla 0.35.4 VaporEmitter.Emit(), localSpace=true rotates emitTransforms[0] to LookRotation(-velocity)
+            // and calls particles.Play(), so emitTransforms[0] MUST be cloneGo.transform!
+            var em = new VaporEmitter();
+            em.particles = ps;
+            em.emitTransforms = new[] { cloneGo.transform };
+            em.emitFrequency = donor.emitFrequency;
+            em.minSpeed = donor.minSpeed;
+            em.opacity = donor.opacity;
+            J16Compat035Plugin.SetField(em, "localSpace", true);
+            J16Compat035Plugin.SetField(em, "transonic", isTransonic);
+            J16Compat035Plugin.SetField(em, "contrail", false);
+            J16Compat035Plugin.SetField(em, "alphaThresholdVelocity", curve);
+            em.Initialize();
+            return em;
+        }
+
+        private Mesh CreateSilkyRibbonMesh(string name, out Vector3[] verts, out Color32[] cols)
+        {
+            int ringCount = SilkSegs + 1;
+            int vPerVane  = ringCount * 2;
+            int totalV    = SilkVanes * vPerVane;
+            verts = new Vector3[totalV];
+            cols  = new Color32[totalV];
+            var uvs  = new Vector2[totalV];
+            var tris = new int[SilkVanes * SilkSegs * 6];
 
             int t = 0;
-            for (int i = 0; i < rings - 1; i++)
+            for (int vn = 0; vn < SilkVanes; vn++)
             {
-                for (int j = 0; j < segs; j++)
+                int vBase = vn * vPerVane;
+                float uOff = vn * 0.33f; // Decorrelate flow streaks across the 3 star vanes
+                for (int i = 0; i < ringCount; i++)
                 {
-                    int a = i * (segs + 1) + j;
+                    float u = i / (float)SilkSegs;
+                    int idx = vBase + i * 2;
+                    uvs[idx]     = new Vector2(u * 2.2f + uOff, 0f);
+                    uvs[idx + 1] = new Vector2(u * 2.2f + uOff, 1f);
+                    cols[idx] = cols[idx + 1] = new Color32(255, 255, 255, 0);
+                }
+                for (int i = 0; i < SilkSegs; i++)
+                {
+                    int a = vBase + i * 2;
                     int b = a + 1;
-                    int c = (i + 1) * (segs + 1) + j;
-                    int d = c + 1;
+                    int c = a + 2;
+                    int d = a + 3;
                     tris[t++] = a; tris[t++] = c; tris[t++] = b;
                     tris[t++] = b; tris[t++] = c; tris[t++] = d;
                 }
             }
 
-            var mesh = new Mesh { name = name + "_Mesh" };
+            var mesh = new Mesh { name = name };
             mesh.MarkDynamic();
             mesh.vertices  = verts;
             mesh.uv        = uvs;
             mesh.colors32  = cols;
             mesh.triangles = tris;
-            mesh.bounds    = new Bounds(new Vector3(sideSign * 1.5f, 0.9f, -2.5f), new Vector3(4.5f, 4.5f, 16.0f));
-
-            var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
-            var mf = go.AddComponent<MeshFilter>(); mf.sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            var mat = CreateVaporMat("Mat_" + name, GetWispyVortexTex(), renderQueue, doubleSided: true);
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            mr.enabled = false;
-
-            var rig = new VortexTubeRig
-            {
-                Go = go, Mesh = mesh, Mr = mr, Mat = mat, Verts = verts,
-                Rings = rings, Segs = segs, SideSign = sideSign,
-                RadiusScale = radiusScale, BaseAlpha = baseAlpha,
-                SpinSpeed = spinSpeed, FlowScale = flowScale
-            };
-            UpdateTubeGeometry(rig, 10f, 0f);
-            return rig;
+            mesh.bounds = new Bounds(new Vector3(0f, 0.6f, -0.5f), new Vector3(6f, 4f, 13f));
+            return mesh;
         }
 
-        private static void UpdateTubeGeometry(VortexTubeRig rig, float aoaDeg, float betaDeg)
+        private void UpdateSilkyLerxMesh(Mesh mesh, Vector3[] verts, Color32[] cols, float sideSign, float intensity, float aoaLift, float betaSway)
         {
-            if (rig == null || rig.Mesh == null) return;
-            float side = rig.SideSign;
-            // Real Flanker LERX vortex lifts upward with AoA & deflects laterally with sideslip!
-            float aoaLift = Mathf.Clamp((aoaDeg - 5f) * 0.036f, -0.25f, 2.05f);
-            float betaSway = Mathf.Clamp(betaDeg * 0.045f, -1.25f, 1.25f);
-            float rScale = rig.RadiusScale * Mathf.Lerp(0.82f, 1.28f, Mathf.InverseLerp(6f, 28f, Mathf.Abs(aoaDeg)));
+            // Dynamic length extension: grows smoothly aft from LERX apex as G / AoA rises!
+            float lenScale = Mathf.Lerp(0.45f, 1.00f, Mathf.Pow(intensity, 0.65f));
+            int ringCount = SilkSegs + 1;
 
-            int rings = rig.Rings, segs = rig.Segs;
-            var verts = rig.Verts;
-            for (int i = 0; i < rings; i++)
+            // Sample J-16 conformal Flanker LERX -> wing-root -> twin-tail S-curve (matching FS-20 reference!)
+            for (int i = 0; i < ringCount; i++)
             {
-                float s = i / (float)(rings - 1);
-                // Anchor directly on J-16 LERX chine apex (±1.06, +0.34, +4.25) -> twin-tail channel -> turbulent aft wake!
-                float z = Mathf.Lerp(+4.25f, -9.25f, s);
-                float x = side * (1.06f + 0.56f * Mathf.Pow(s, 0.78f) + 0.24f * s * s) + betaSway * s * s;
-                float y = 0.34f + 0.42f * Mathf.Pow(s, 0.85f) + aoaLift * s * s;
-
-                // Subtle corkscrew vortex core oscillation behind the wing (s > 0.55)
-                float rad = (0.024f + 0.225f * Mathf.Pow(s, 1.22f)) * rScale;
-                float radY = rad * 0.88f; // Gently flattened aerodynamically over the wing!
-
-                for (int j = 0; j <= segs; j++)
-                {
-                    float ang = (j / (float)segs) * Mathf.PI * 2f;
-                    int idx = i * (segs + 1) + j;
-                    verts[idx] = new Vector3(x + Mathf.Cos(ang) * rad, y + Mathf.Sin(ang) * radY, z);
-                }
+                float s = (i / (float)SilkSegs) * lenScale; // Effective station along full strake-to-tail path
+                // Smooth cubic S-curve hugging J-16 LERX apex (+4.10) -> wing root (+0.3) -> trailing edge (-2.0) -> tails (-5.4)
+                float s2 = s * s;
+                float s3 = s2 * s;
+                float xAbs = 1.02f + 0.14f * s + 1.15f * s2 - 0.44f * s3; // 1.02 -> 1.18 -> 1.62 -> 1.87m
+                float zLoc = Mathf.Lerp(+4.10f, -5.45f, s);
+                float yLoc = 0.34f + 0.36f * s + 0.18f * s2 + aoaLift * s2;
+                float xLoc = sideSign * xAbs + betaSway * s2;
+                _ptsBuf[i] = new Vector3(xLoc, yLoc, zLoc);
             }
-            rig.Mesh.vertices = verts;
-        }
 
-        private void CreateWingCondensationSheet(string name, float sideSign, out MeshRenderer mrOut, out Material matOut, out Mesh meshOut)
-        {
-            // Dual-layer airfoil-hugging translucent vapor blanket over J-16's 42° swept upper wing!
-            const int nx = 9, nz = 9, layers = 2;
-            int perLayer = nx * nz;
-            var verts = new Vector3[perLayer * layers];
-            var uvs   = new Vector2[perLayer * layers];
-            var cols  = new Color32[perLayer * layers];
-            var tris  = new int[(nx - 1) * (nz - 1) * 6 * layers];
-
-            int t = 0;
-            for (int lay = 0; lay < layers; lay++)
+            for (int i = 0; i < ringCount; i++)
             {
-                float yOff = lay == 0 ? 0.00f : 0.14f;
-                float layA = lay == 0 ? 1.00f : 0.62f;
-                int vBase  = lay * perLayer;
+                float u = i / (float)SilkSegs;
+                float s = u * lenScale;
+                Vector3 p = _ptsBuf[i];
+                Vector3 tang = (i < SilkSegs) ? (_ptsBuf[i + 1] - p) : (p - _ptsBuf[i - 1]);
+                if (tang.sqrMagnitude < 1e-6f) tang = Vector3.back;
+                tang.Normalize();
 
-                for (int iz = 0; iz < nz; iz++)
+                Vector3 n1 = Vector3.Cross(tang, Vector3.up);
+                if (n1.sqrMagnitude < 1e-5f) n1 = Vector3.right;
+                n1.Normalize();
+                Vector3 n2 = Vector3.Cross(tang, n1).normalized;
+
+                // Razor-pinpoint start at LERX apex -> sleek silky core over wing root -> soft wispy flare at trailing edge!
+                float halfW = (0.025f + 0.24f * Mathf.Pow(s, 0.85f) + 0.72f * s * s) * Mathf.Lerp(0.76f, 1.08f, intensity);
+
+                // Smooth zero-pop fade at nose tip (u=0..0.09) + silky core + feathered fade at aft tip (u=0.52..1.00)!
+                float noseFade = Mathf.SmoothStep(0.00f, 0.09f, u);
+                float tailFade = 1f - Mathf.SmoothStep(0.48f, 1.00f, u);
+                float vAlpha = noseFade * Mathf.Pow(tailFade, 1.25f);
+                byte aByte = (byte)Mathf.Clamp(Mathf.RoundToInt(vAlpha * 255f), 0, 255);
+                var c32 = new Color32(255, 255, 255, aByte);
+
+                for (int vn = 0; vn < SilkVanes; vn++)
                 {
-                    float vz = iz / (float)(nz - 1); // 0 = leading edge, 1 = trailing edge
-                    for (int ix = 0; ix < nx; ix++)
-                    {
-                        float ux = ix / (float)(nx - 1); // 0 = wing root (1.48m), 1 = outer wing (5.95m)
-                        float absX = Mathf.Lerp(1.48f, 5.95f, ux);
-                        float zLe  = +1.35f - (absX - 1.48f) * 0.90f;
-                        float zTe  = -2.35f - (absX - 1.48f) * 0.40f;
-                        float z    = Mathf.Lerp(zLe, zTe, vz);
-                        float arch = Mathf.Sin(vz * Mathf.PI);
-                        float y    = 0.30f + yOff + arch * Mathf.Lerp(0.24f, 0.09f, ux);
-
-                        // Smooth 4-edge feathered alpha envelope -> ZERO rectangular borders from any view!
-                        float ex = Mathf.Pow(Mathf.Sin(ux * Mathf.PI), 1.25f);
-                        float ez = Mathf.Pow(Mathf.Sin(vz * Mathf.PI), 1.35f);
-                        byte aByte = (byte)Mathf.RoundToInt(Mathf.Clamp01(ex * ez * layA) * 255f);
-
-                        int idx = vBase + iz * nx + ix;
-                        verts[idx] = new Vector3(sideSign * absX, y, z);
-                        uvs[idx]   = new Vector2(ux * 2.0f + lay * 0.37f, vz * 2.0f);
-                        cols[idx]  = new Color32(255, 255, 255, aByte);
-                    }
-                }
-
-                for (int iz = 0; iz < nz - 1; iz++)
-                {
-                    for (int ix = 0; ix < nx - 1; ix++)
-                    {
-                        int a = vBase + iz * nx + ix;
-                        int b = a + 1;
-                        int c = a + nx;
-                        int d = c + 1;
-                        tris[t++] = a; tris[t++] = c; tris[t++] = b;
-                        tris[t++] = b; tris[t++] = c; tris[t++] = d;
-                    }
+                    float ang = vn * (Mathf.PI / SilkVanes); // 0, 60, 120 deg
+                    Vector3 dir = (n1 * Mathf.Cos(ang) + n2 * Mathf.Sin(ang)) * halfW;
+                    int idx = vn * (ringCount * 2) + i * 2;
+                    verts[idx]     = p - dir;
+                    verts[idx + 1] = p + dir;
+                    cols[idx]      = c32;
+                    cols[idx + 1]  = c32;
                 }
             }
 
-            meshOut = new Mesh { name = name + "_Mesh" };
-            meshOut.vertices  = verts;
-            meshOut.uv        = uvs;
-            meshOut.colors32  = cols;
-            meshOut.triangles = tris;
-            meshOut.RecalculateBounds();
-
-            var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
-            var mf = go.AddComponent<MeshFilter>(); mf.sharedMesh = meshOut;
-            mrOut = go.AddComponent<MeshRenderer>();
-            matOut = CreateVaporMat("Mat_" + name, GetWispyVortexTex(), 3115, doubleSided: true);
-            mrOut.sharedMaterial = matOut;
-            mrOut.shadowCastingMode = ShadowCastingMode.Off;
-            mrOut.receiveShadows = false;
-            mrOut.enabled = false;
+            mesh.vertices = verts;
+            mesh.colors32 = cols;
         }
 
-        private ParticleSystem CreateWakeEmitter(string name, Vector3 localPos)
+        private void BuildVanillaFirstAirflow()
         {
-            var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
-            go.transform.localPosition = localPos;
-            var ps = go.AddComponent<ParticleSystem>();
-            var main = ps.main;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.24f, 0.42f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(1.5f, 4.0f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 1.15f);
-            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.maxParticles = 64;
-            var em = ps.emission; em.rateOverTime = 0f;
-            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.14f;
-            var col = ps.colorOverLifetime; col.enabled = true;
-            var grad = new Gradient();
-            grad.SetKeys(
-                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.92f, 0.96f, 1f), 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.65f, 0.16f), new GradientAlphaKey(0f, 1f) }
-            );
-            col.color = grad;
-            var sz = ps.sizeOverLifetime; sz.enabled = true;
-            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.65f), new Keyframe(1f, 2.30f)));
-            var pr = go.GetComponent<ParticleSystemRenderer>();
-            pr.renderMode = ParticleSystemRenderMode.Stretch;
-            pr.lengthScale = 2.4f;
-            pr.velocityScale = 0.014f;
-            pr.sharedMaterial = _wakeMat;
-            pr.shadowCastingMode = ShadowCastingMode.Off;
-            pr.receiveShadows = false;
-            return ps;
+            try
+            {
+                EnsureLerxSilkTexture();
+
+                var ve = GetComponentInChildren<VaporEffect>(true);
+                if (ve == null)
+                {
+                    var veGo = new GameObject("J16_VaporEffect");
+                    veGo.transform.SetParent(transform, false);
+                    ve = veGo.AddComponent<VaporEffect>();
+                }
+                J16Compat035Plugin.SetField(ve, "aircraft", _ac);
+
+                // Prefer SmallFighter1 (FS-20 Vortex) FIRST — exact reference aircraft!
+                string donorKey;
+                var donorVe = FindLiveVanillaDonorVapor(out donorKey, "SmallFighter1", "Multirole1", "Fighter1");
+                VaporEmitter donorTip = null, donorWing = null, donorCone = null, donorContrail = null;
+
+                if (donorVe != null)
+                {
+                    var ems = J16Compat035Plugin.GetField<VaporEmitter[]>(donorVe, "emitters");
+                    if (ems != null)
+                    {
+                        for (int i = 0; i < ems.Length; i++)
+                        {
+                            var d = ems[i];
+                            if (d == null || d.particles == null) continue;
+                            bool isTrans = J16Compat035Plugin.GetField<bool>(d, "transonic");
+                            bool isContr = J16Compat035Plugin.GetField<bool>(d, "contrail");
+                            bool isLocal = J16Compat035Plugin.GetField<bool>(d, "localSpace");
+                            if (!_donorLoggedOnce)
+                            {
+                                var pr = d.particles.GetComponent<ParticleSystemRenderer>();
+                                string mn = (pr != null && pr.sharedMaterial != null) ? pr.sharedMaterial.name : "null";
+                                string sn = (pr != null && pr.sharedMaterial != null && pr.sharedMaterial.shader != null) ? pr.sharedMaterial.shader.name : "null";
+                                J16Compat035Plugin.Log?.LogInfo($"[J16Vapor] Donor '{donorKey}' emitter[{i}] '{d.particles.name}': local={isLocal}, trans={isTrans}, contrail={isContr}, freq={d.emitFrequency}, op={d.opacity}, mat={mn}, shader={sn}");
+                            }
+                            if (isTrans && donorCone == null) donorCone = d;
+                            else if (isContr && donorContrail == null) donorContrail = d;
+                            else if (isLocal && !isTrans && !isContr && donorWing == null) donorWing = d;
+                            else if (!isLocal && !isTrans && !isContr && donorTip == null) donorTip = d;
+                        }
+                        _donorLoggedOnce = true;
+                    }
+                }
+                if (donorContrail == null) donorContrail = FindAnyVanillaContrailDonor();
+
+                // Disable all stale 0.34 baked ParticleSystems owned by J-16's original VaporEffect
+                var oldEmitters = J16Compat035Plugin.GetField<VaporEmitter[]>(ve, "emitters");
+                if (oldEmitters != null)
+                {
+                    for (int i = 0; i < oldEmitters.Length; i++)
+                    {
+                        var oe = oldEmitters[i];
+                        if (oe != null && oe.particles != null)
+                        {
+                            oe.particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                            oe.particles.gameObject.SetActive(false);
+                        }
+                    }
+                }
+
+                var rigRootGo = new GameObject("J16_VanillaAirflowRig");
+                rigRootGo.transform.SetParent(transform, false);
+                Transform rigRoot = rigRootGo.transform;
+
+                var nativeEmitters = new List<VaporEmitter>(10);
+
+                // =================================================================
+                // LAYER 1: 100% Pure Vanilla Wingtip Vortices (L & R independent PS = ZERO zigzag!)
+                // =================================================================
+                if (donorTip != null && donorTip.particles != null)
+                {
+                    var tipSpecs = new[]
+                    {
+                        ("J16_wingtipvortex_L", "J16_TipAnchor_L", new Vector3(-7.44f, +0.08f, -4.72f), "wingtip_L"),
+                        ("J16_wingtipvortex_R", "J16_TipAnchor_R", new Vector3(+7.44f, +0.08f, -4.72f), "wingtip_R"),
+                    };
+                    for (int i = 0; i < tipSpecs.Length; i++)
+                    {
+                        var ts = tipSpecs[i];
+                        var cloneGo = Instantiate(donorTip.particles.gameObject, rigRoot, false);
+                        cloneGo.name = ts.Item1;
+                        cloneGo.SetActive(true);
+                        StripClonedScripts(cloneGo);
+                        cloneGo.transform.localPosition = Vector3.zero;
+                        cloneGo.transform.localRotation = Quaternion.identity;
+                        cloneGo.transform.localScale = Vector3.one;
+                        var ps = cloneGo.GetComponent<ParticleSystem>();
+                        if (ps == null) { Destroy(cloneGo); continue; }
+
+                        var main = ps.main;
+                        main.playOnAwake = true;
+                        main.loop = true;
+                        var emMod = ps.emission;
+                        emMod.enabled = false;
+                        ps.Clear(true);
+                        ps.Play(true);
+
+                        var anc = CreateAnchor(ts.Item2, ts.Item3, ts.Item4);
+                        var em = new VaporEmitter();
+                        em.particles = ps;
+                        em.emitTransforms = new[] { anc };
+                        em.emitFrequency = donorTip.emitFrequency;
+                        em.minSpeed = donorTip.minSpeed;
+                        em.opacity = donorTip.opacity; // 100% exact vanilla opacity (1.0)
+                        J16Compat035Plugin.SetField(em, "localSpace", false);
+                        J16Compat035Plugin.SetField(em, "transonic", false);
+                        J16Compat035Plugin.SetField(em, "contrail", false);
+                        // Exact vanilla SmallFighter1 wingtip curve (subsonic -> Mach 2.2!)
+                        var tipCurve = MakeLinearCurve(
+                            new Keyframe(1.0f,   200.0f),
+                            new Keyframe(53.0f,   10.0f),
+                            new Keyframe(220.0f,   5.2f),
+                            new Keyframe(420.0f,   2.8f),
+                            new Keyframe(740.0f,   1.5f)
+                        );
+                        J16Compat035Plugin.SetField(em, "alphaThresholdVelocity", tipCurve);
+                        em.Initialize();
+                        nativeEmitters.Add(em);
+                    }
+                }
+
+                // =================================================================
+                // LAYER 2: 100% Pure Vanilla Over-Wing Translucent Condensation Mist (2 swept stations per wing!)
+                //          Cloned verbatim from SmallFighter1 `wingVapor_L/R` (untouched CloudAware/Particles/Lit!)
+                // =================================================================
+                if (donorWing != null && donorWing.particles != null)
+                {
+                    // Extended supersonic tail so vanilla wingVapor works BOTH subsonic & Mach 1.2-2.2!
+                    AnimationCurve MakeWingVaporCurve(float threshScale) => MakeLinearCurve(
+                        new Keyframe(1.0f,   200.0f),
+                        new Keyframe(95.0f,   22.0f * threshScale),
+                        new Keyframe(155.0f,  13.5f * threshScale),
+                        new Keyframe(245.0f,   8.0f * threshScale),
+                        new Keyframe(360.0f,   4.4f * threshScale),
+                        new Keyframe(520.0f,   2.6f * threshScale),
+                        new Keyframe(760.0f,   1.7f * threshScale)
+                    );
+
+                    // Placed right along J-16's 42-deg swept wing leading edge so vanilla backward-shooting
+                    // ShapeModule sweeps delicate translucent mist cleanly across the upper wing panels!
+                    var wingSpecs = new[]
+                    {
+                        ("J16_wingVapor_Inner_L", new Vector3(-2.45f, +0.26f, +0.35f), "wing1_L", 0.90f, 0.95f, 1.00f),
+                        ("J16_wingVapor_Inner_R", new Vector3(+2.45f, +0.26f, +0.35f), "wing1_R", 0.90f, 0.95f, 1.00f),
+                        ("J16_wingVapor_Outer_L", new Vector3(-4.75f, +0.16f, -1.65f), "wing2_L", 0.66f, 0.72f, 1.08f),
+                        ("J16_wingVapor_Outer_R", new Vector3(+4.75f, +0.16f, -1.65f), "wing2_R", 0.66f, 0.72f, 1.08f),
+                    };
+                    for (int i = 0; i < wingSpecs.Length; i++)
+                    {
+                        var ws = wingSpecs[i];
+                        var em = ClonePureVanillaLocalEmitter(donorWing, ws.Item1, ws.Item2, ws.Item3, ws.Item4, ws.Item5, false, MakeWingVaporCurve(ws.Item6));
+                        if (em != null) nativeEmitters.Add(em);
+                    }
+                }
+
+                // =================================================================
+                // LAYER 3: 100% Pure Vanilla Transonic Vapor Cone (`vaporCone`, Mach 0.955-1.045 + supersonic high-G!)
+                // =================================================================
+                if (donorCone != null && donorCone.particles != null)
+                {
+                    // Vanilla VaporEmitter.Emit() dynamically moves keys[2]=sos-40, keys[3]=sos, keys[4]=sos+40!
+                    // Setting keys[3] = -1.0f opens a crisp visible Mach 0.955-1.045 window even at 1G full AB,
+                    // and keys[5] = 5.2f enables supersonic high-G shock cone during Mach 1.2-2.2 turns!
+                    var coneCurve = MakeLinearCurve(
+                        new Keyframe(50.0f,  200.0f),
+                        new Keyframe(120.0f,  90.0f),
+                        new Keyframe(300.0f,  14.0f),
+                        new Keyframe(340.0f,  -1.0f),
+                        new Keyframe(380.0f,  14.0f),
+                        new Keyframe(780.0f,   5.2f)
+                    );
+                    var emCone = ClonePureVanillaLocalEmitter(donorCone, "J16_vaporCone", new Vector3(0.0f, +0.26f, -0.65f), null, 1.00f, 1.00f, true, coneCurve);
+                    if (emCone != null) nativeEmitters.Add(emCone);
+                }
+
+                // =================================================================
+                // LAYER 4: 100% Pure Vanilla Twin WS-15 High-Altitude Contrails (7.5 - 13.5 km!)
+                // =================================================================
+                if (donorContrail != null && donorContrail.particles != null)
+                {
+                    var ctrSpecs = new[]
+                    {
+                        ("J16_contrail_L", "J16_ContrailAnc_L", new Vector3(-1.31f, -0.18f, -8.65f)),
+                        ("J16_contrail_R", "J16_ContrailAnc_R", new Vector3(+1.31f, -0.18f, -8.65f)),
+                    };
+                    for (int i = 0; i < ctrSpecs.Length; i++)
+                    {
+                        var cs = ctrSpecs[i];
+                        var cloneGo = Instantiate(donorContrail.particles.gameObject, rigRoot, false);
+                        cloneGo.name = cs.Item1;
+                        cloneGo.SetActive(true);
+                        StripClonedScripts(cloneGo);
+                        cloneGo.transform.localPosition = Vector3.zero;
+                        cloneGo.transform.localRotation = Quaternion.identity;
+                        cloneGo.transform.localScale = Vector3.one;
+                        var ps = cloneGo.GetComponent<ParticleSystem>();
+                        if (ps == null) { Destroy(cloneGo); continue; }
+                        var emMod = ps.emission; emMod.enabled = false;
+                        ps.Clear(true);
+                        ps.Play(true);
+
+                        var anc = CreateAnchor(cs.Item2, cs.Item3, null);
+                        var em = new VaporEmitter();
+                        em.particles = ps;
+                        em.emitTransforms = new[] { anc };
+                        em.emitFrequency = donorContrail.emitFrequency;
+                        em.minSpeed = donorContrail.minSpeed;
+                        em.opacity = donorContrail.opacity;
+                        J16Compat035Plugin.SetField(em, "localSpace", false);
+                        J16Compat035Plugin.SetField(em, "transonic", false);
+                        J16Compat035Plugin.SetField(em, "contrail", true);
+                        J16Compat035Plugin.SetField(em, "minAltitude", 7500f);
+                        J16Compat035Plugin.SetField(em, "maxAltitude", 13500f);
+                        em.Initialize();
+                        nativeEmitters.Add(em);
+                    }
+                }
+
+                J16Compat035Plugin.SetField(ve, "emitters", nativeEmitters.ToArray());
+                ve.enabled = nativeEmitters.Count > 0;
+
+                // =================================================================
+                // LAYER 5: Conformal Silky Curved LERX Strake Vortices (3-Vane Soft-Particle Star Ribbons!)
+                // =================================================================
+                Shader silkSh = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                             ?? Shader.Find("Particles/Standard Unlit")
+                             ?? Shader.Find("Universal Render Pipeline/Unlit");
+                _lerxSilkMat = new Material(silkSh) { name = "Mat_J16_LERX_SilkVortex" };
+                if (_lerxSilkMat.HasProperty("_BaseMap")) _lerxSilkMat.SetTexture("_BaseMap", _lerxSilkTex);
+                if (_lerxSilkMat.HasProperty("_MainTex")) _lerxSilkMat.SetTexture("_MainTex", _lerxSilkTex);
+                if (_lerxSilkMat.HasProperty("_BaseColor")) _lerxSilkMat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0f));
+                if (_lerxSilkMat.HasProperty("_Color"))     _lerxSilkMat.SetColor("_Color", new Color(1f, 1f, 1f, 0f));
+                if (_lerxSilkMat.HasProperty("_Surface"))   _lerxSilkMat.SetFloat("_Surface", 1f);
+                if (_lerxSilkMat.HasProperty("_Blend"))     _lerxSilkMat.SetFloat("_Blend", 0f);
+                if (_lerxSilkMat.HasProperty("_SrcBlend"))  _lerxSilkMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                if (_lerxSilkMat.HasProperty("_DstBlend"))  _lerxSilkMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                if (_lerxSilkMat.HasProperty("_ZWrite"))    _lerxSilkMat.SetInt("_ZWrite", 0);
+                if (_lerxSilkMat.HasProperty("_Cull"))      _lerxSilkMat.SetInt("_Cull", 0);
+                if (_lerxSilkMat.HasProperty("_SoftParticleFadeParams"))
+                {
+                    _lerxSilkMat.SetVector("_SoftParticleFadeParams", new Vector4(0.0f, 1.0f / 0.45f, 0f, 0f));
+                    if (_lerxSilkMat.HasProperty("_SoftParticlesEnabled")) _lerxSilkMat.SetFloat("_SoftParticlesEnabled", 1f);
+                    if (_lerxSilkMat.HasProperty("_SoftParticlesNearFadeDistance")) _lerxSilkMat.SetFloat("_SoftParticlesNearFadeDistance", 0f);
+                    if (_lerxSilkMat.HasProperty("_SoftParticlesFarFadeDistance"))  _lerxSilkMat.SetFloat("_SoftParticlesFarFadeDistance", 0.45f);
+                    _lerxSilkMat.EnableKeyword("_SOFTPARTICLES_ON");
+                }
+                _lerxSilkMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _lerxSilkMat.renderQueue = 3105;
+
+                _ptsBuf = new Vector3[SilkSegs + 1];
+                _silkMeshL = CreateSilkyRibbonMesh("J16_LERX_Silk_L_Mesh", out _vertsL, out _colsL);
+                _silkMeshR = CreateSilkyRibbonMesh("J16_LERX_Silk_R_Mesh", out _vertsR, out _colsR);
+
+                MeshRenderer SpawnSilk(string nm, Mesh mesh)
+                {
+                    var g = new GameObject(nm);
+                    g.transform.SetParent(rigRoot, false);
+                    var mf = g.AddComponent<MeshFilter>(); mf.sharedMesh = mesh;
+                    var mr = g.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = _lerxSilkMat;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    mr.enabled = false;
+                    return mr;
+                }
+                _silkMrL = SpawnSilk("J16_LERX_Silk_L", _silkMeshL);
+                _silkMrR = SpawnSilk("J16_LERX_Silk_R", _silkMeshR);
+
+                J16Compat035Plugin.Log?.LogInfo($"[J16Vapor] v15.9 Vanilla-First Airflow ready (donor='{donorKey}', nativeEmitters={nativeEmitters.Count}, hasTip={donorTip != null}, hasWing={donorWing != null}, hasCone={donorCone != null}, hasContrail={donorContrail != null}, +SilkyCurvedLERX).");
+            }
+            catch (Exception ex)
+            {
+                J16Compat035Plugin.Log?.LogWarning("[J16Vapor] v15.9 airflow init failed: " + ex.Message);
+            }
         }
 
-        private void BuildVolumetricFlankerVortexSystem()
-        {
-            _coreL   = CreateLerxTube("J16_LERX_Core_L",   -1f, 1.00f, 0.56f, +1.85f, 1.00f, 3122);
-            _coreR   = CreateLerxTube("J16_LERX_Core_R",   +1f, 1.00f, 0.56f, -1.85f, 1.00f, 3122);
-            _mantleL = CreateLerxTube("J16_LERX_Mantle_L", -1f, 2.25f, 0.30f, +1.15f, 0.78f, 3118);
-            _mantleR = CreateLerxTube("J16_LERX_Mantle_R", +1f, 2.25f, 0.30f, -1.15f, 0.78f, 3118);
-
-            CreateWingCondensationSheet("J16_WingSheet_L", -1f, out _sheetL, out _sheetMatL, out _sheetMeshL);
-            CreateWingCondensationSheet("J16_WingSheet_R", +1f, out _sheetR, out _sheetMatR, out _sheetMeshR);
-
-            _wakeMat = CreateVaporMat("Mat_J16_LERX_Wake", GetSoftWakeTex(), 3112, doubleSided: true);
-            _wakeL = CreateWakeEmitter("J16_LERX_Wake_L", new Vector3(-1.68f, +0.86f, -5.65f));
-            _wakeR = CreateWakeEmitter("J16_LERX_Wake_R", new Vector3(+1.68f, +0.86f, -5.65f));
-        }
-
-        private static Color ComputeSunAdaptiveVaporTint()
+        private static Color ComputeSunAdaptiveTint()
         {
             float sunElev = RenderSettings.sun != null ? -RenderSettings.sun.transform.forward.y : 0.45f;
             float dayT = Mathf.Clamp01(Mathf.InverseLerp(-0.08f, 0.24f, sunElev));
             Color sunCol = RenderSettings.sun != null ? RenderSettings.sun.color : Color.white;
-            // Noon: luminous crisp atmospheric mist; Sunset: warm rim-lit vapor; Night: dim realistic moonlit mist!
-            Color dayTint   = Color.Lerp(new Color(0.92f, 0.95f, 1.00f, 1f), sunCol, 0.30f);
-            Color nightTint = new Color(0.20f, 0.24f, 0.32f, 1f);
+            Color dayTint   = Color.Lerp(new Color(0.95f, 0.97f, 1.00f, 1f), sunCol, 0.24f);
+            Color nightTint = new Color(0.26f, 0.30f, 0.38f, 1f);
             return Color.Lerp(nightTint, dayTint, dayT);
         }
 
         private void FixedUpdate()
         {
             if (_ac == null || _ac.disabled || _ac.rb == null) return;
+            if (_ac.displayDetail < 0.42f)
+            {
+                if (_silkMrL != null && _silkMrL.enabled) _silkMrL.enabled = false;
+                if (_silkMrR != null && _silkMrR.enabled) _silkMrR.enabled = false;
+                return;
+            }
+
             float dt = Mathf.Max(Time.fixedDeltaTime, 0.005f);
             Vector3 velW = _ac.rb.linearVelocity;
             float spd = velW.magnitude;
@@ -4524,83 +5250,54 @@ namespace J16Compat035
             Vector3 aFelt = (velW - _prevVelW) / dt - Physics.gravity;
             _prevVelW = velW;
             float gInst = Mathf.Abs(Vector3.Dot(aFelt, _ac.transform.up) / 9.81f);
-            _measG = Mathf.Lerp(_measG, Mathf.Clamp(gInst, 0f, 14f), 0.22f);
+            if (!float.IsNaN(gInst) && !float.IsInfinity(gInst))
+                _measG = Mathf.Lerp(_measG, Mathf.Clamp(gInst, 0f, 16f), 0.24f);
 
-            Vector3 locV = Quaternion.Inverse(_ac.transform.rotation) * velW;
+            Quaternion rot = _ac.transform.rotation;
+            Vector3 locV = Quaternion.Inverse(rot) * velW;
             float aoaDeg  = Mathf.Atan2(-locV.y, Mathf.Max(locV.z, 5f)) * Mathf.Rad2Deg;
             float betaDeg = Mathf.Atan2(locV.x,  Mathf.Max(locV.z, 5f)) * Mathf.Rad2Deg;
-            _smAoaDeg  = Mathf.Lerp(_smAoaDeg,  aoaDeg,  Mathf.Clamp01(dt * 9.0f));
-            _smBetaDeg = Mathf.Lerp(_smBetaDeg, betaDeg, Mathf.Clamp01(dt * 9.0f));
+            _smAoaDeg  = Mathf.Lerp(_smAoaDeg,  aoaDeg,  Mathf.Clamp01(dt * 10f));
+            _smBetaDeg = Mathf.Lerp(_smBetaDeg, betaDeg, Mathf.Clamp01(dt * 10f));
 
-            float altM    = Mathf.Max(0f, _ac.GlobalPosition().y);
-            float altFade = 1f - Mathf.InverseLerp(8200f, 13800f, altM);
-            float spdFade = Mathf.InverseLerp(48f, 96f, spd);
+            float altM = Mathf.Max(0f, _ac.GlobalPosition().y);
+            float humidity = Mathf.Lerp(1.00f, 0.25f, Mathf.InverseLerp(3200f, 11800f, altM));
+            float spdFade  = Mathf.InverseLerp(52f, 105f, spd);
+            float qScale   = Mathf.Clamp(220f / Mathf.Max(spd, 140f), 0.34f, 1.15f);
 
-            // LERX strake vortex intensity (triggers cleanly from >= 6.5° AoA OR >= 2.8G!)
-            float lerxAoa = Mathf.InverseLerp(6.2f, 18.5f, Mathf.Abs(_smAoaDeg));
-            float lerxG   = Mathf.InverseLerp(2.7f, 6.8f, _measG);
-            float targetLerx = Mathf.Max(lerxAoa, lerxG) * spdFade * altFade;
-            _lerxAlpha = Mathf.MoveTowards(_lerxAlpha, targetLerx, dt * (targetLerx > _lerxAlpha ? 3.2f : 2.0f));
+            // Silky Curved LERX Strake Vortices (zero in 1G cruise, crisp bright silk in turns across subsonic & supersonic!)
+            float lerxAoa = Mathf.InverseLerp(5.5f * qScale, 15.5f * qScale, Mathf.Abs(_smAoaDeg));
+            float lerxG   = Mathf.InverseLerp(2.3f, 6.2f, _measG);
+            float targetLerx = Mathf.Max(lerxAoa, lerxG) * spdFade * humidity;
+            _lerxI = Mathf.MoveTowards(_lerxI, targetLerx, dt * (targetLerx > _lerxI ? 3.2f : 2.0f));
 
-            // Over-wing condensation blanket (higher humid-air G/AoA threshold: >= 9.5° AoA OR >= 4.0G!)
-            float wingAoa = Mathf.InverseLerp(9.2f, 22.0f, Mathf.Abs(_smAoaDeg));
-            float wingG   = Mathf.InverseLerp(3.9f, 7.8f, _measG);
-            float wingAlt = 1f - Mathf.InverseLerp(5800f, 10500f, altM);
-            float targetWing = Mathf.Max(wingAoa, wingG) * Mathf.InverseLerp(72f, 135f, spd) * wingAlt;
-            _wingAlpha = Mathf.MoveTowards(_wingAlpha, targetWing, dt * (targetWing > _wingAlpha ? 2.8f : 1.8f));
+            bool showSilk = _lerxI > 0.015f;
+            if (_silkMrL != null && _silkMrL.enabled != showSilk) _silkMrL.enabled = showSilk;
+            if (_silkMrR != null && _silkMrR.enabled != showSilk) _silkMrR.enabled = showSilk;
 
-            Color tint = ComputeSunAdaptiveVaporTint();
-            float flowStep = Mathf.Clamp(spd * 0.044f, 1.8f, 14.5f) * dt;
-            _uvFlowV = (_uvFlowV - flowStep) % 100f;
-            _uvSpinU = (_uvSpinU + (1.0f + Mathf.Abs(_smAoaDeg) * 0.055f) * dt) % 100f;
-
-            void DriveTube(VortexTubeRig r, float intensity)
+            if (showSilk && _lerxSilkMat != null)
             {
-                if (r == null || r.Mr == null || r.Mat == null) return;
-                bool vis = intensity > 0.015f;
-                if (r.Mr.enabled != vis) r.Mr.enabled = vis;
-                if (!vis) return;
-                UpdateTubeGeometry(r, _smAoaDeg, _smBetaDeg);
-                Color c = tint;
-                c.a = Mathf.Clamp01(intensity * r.BaseAlpha);
-                if (r.Mat.HasProperty("_BaseColor")) r.Mat.SetColor("_BaseColor", c);
-                if (r.Mat.HasProperty("_BaseMap"))
-                    r.Mat.SetTextureOffset("_BaseMap", new Vector2(_uvSpinU * r.SpinSpeed, _uvFlowV * r.FlowScale));
-            }
+                // Fast aft laminar flow scrolling proportional to true airspeed!
+                _uvScroll = (_uvScroll + dt * Mathf.Clamp(spd * 0.020f, 2.2f, 6.2f)) % 10f;
+                if (_lerxSilkMat.HasProperty("_BaseMap"))
+                    _lerxSilkMat.SetTextureOffset("_BaseMap", new Vector2(-_uvScroll, 0f));
 
-            DriveTube(_coreL,   _lerxAlpha);
-            DriveTube(_coreR,   _lerxAlpha);
-            DriveTube(_mantleL, _lerxAlpha);
-            DriveTube(_mantleR, _lerxAlpha);
+                // 3-vane overlap alpha (~0.34 per vane -> silky luminous ~0.71 core, feathered translucent edges!)
+                Color col = ComputeSunAdaptiveTint();
+                col.a = Mathf.Clamp01(Mathf.Pow(_lerxI, 0.80f) * 0.36f);
+                if (_lerxSilkMat.HasProperty("_BaseColor")) _lerxSilkMat.SetColor("_BaseColor", col);
+                if (_lerxSilkMat.HasProperty("_Color"))     _lerxSilkMat.SetColor("_Color", col);
 
-            void DriveSheet(MeshRenderer mr, Material mat, float sideOffset)
-            {
-                if (mr == null || mat == null) return;
-                bool vis = _wingAlpha > 0.015f;
-                if (mr.enabled != vis) mr.enabled = vis;
-                if (!vis) return;
-                Color c = tint;
-                c.a = Mathf.Clamp01(_wingAlpha * 0.36f);
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-                if (mat.HasProperty("_BaseMap"))
-                    mat.SetTextureOffset("_BaseMap", new Vector2(sideOffset, _uvFlowV * 0.85f));
+                // v15.13 Perf: upload deformed LERX ribbon vertices at 30 Hz (and only when visible to a camera!)
+                if (Time.time >= _nextSilkMeshTime && ((_silkMrL != null && _silkMrL.isVisible) || (_silkMrR != null && _silkMrR.isVisible)))
+                {
+                    _nextSilkMeshTime = Time.time + 0.033f;
+                    float aoaLift  = Mathf.Clamp((_smAoaDeg - 4.0f) * 0.024f, -0.08f, 0.72f);
+                    float betaSway = Mathf.Clamp(_smBetaDeg * 0.026f, -0.55f, 0.55f);
+                    UpdateSilkyLerxMesh(_silkMeshL, _vertsL, _colsL, -1f, _lerxI, aoaLift, betaSway);
+                    UpdateSilkyLerxMesh(_silkMeshR, _vertsR, _colsR, +1f, _lerxI, aoaLift, betaSway);
+                }
             }
-            DriveSheet(_sheetL, _sheetMatL, 0.00f);
-            DriveSheet(_sheetR, _sheetMatR, 0.43f);
-
-            void DriveWake(ParticleSystem ps)
-            {
-                if (ps == null) return;
-                float wakeI = Mathf.Clamp01((_lerxAlpha - 0.14f) / 0.86f);
-                var em = ps.emission;
-                em.rateOverTime = 46f * wakeI;
-                var m = ps.main;
-                Color wc = tint;
-                wc.a = Mathf.Clamp01(wakeI * 0.24f);
-                m.startColor = wc;
-            }
-            DriveWake(_wakeL);
-            DriveWake(_wakeR);
         }
     }
 
@@ -4704,7 +5401,6 @@ namespace J16Compat035
 
         private void RefreshForeignRainSystems()
         {
-            _nextRainScanTime = Time.unscaledTime + 2.0f;
             _foreignRainSystems.Clear();
             var all = FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
             for (int i = 0; i < all.Length; i++)
@@ -4714,6 +5410,8 @@ namespace J16Compat035
                 if (LooksLikeWeatherRainSystem(ps))
                     _foreignRainSystems.Add(ps);
             }
+            // Back off scene scans to 12s when no foreign rain particles exist (eliminates periodic 2s hitches!)
+            _nextRainScanTime = Time.unscaledTime + (_foreignRainSystems.Count > 0 ? 15.0f : 12.0f);
         }
 
         private void LateUpdate()
@@ -4725,6 +5423,9 @@ namespace J16Compat035
             if (!sealedNow) return;
             if (CameraStateManager.cameraMode != CameraMode.cockpit) return;
             if (CombatHUD.i == null || CombatHUD.i.aircraft != _ac) return;
+
+            // Better Weather handles cockpit rain exclusion natively -> ZERO full-scene ParticleSystem scans!
+            if (J16BetterWeatherCompat.IsInstalled) return;
 
             if (Time.unscaledTime >= _nextRainScanTime)
                 RefreshForeignRainSystems();
@@ -4840,7 +5541,8 @@ namespace J16Compat035
         private void LateUpdate()
         {
             if (_bindings.Count == 0 || Time.time < _nextUpdateTime) return;
-            _nextUpdateTime = Time.time + 0.10f;
+            if (_ac != null && _ac.displayDetail < 0.25f) { _nextUpdateTime = Time.time + 0.50f; return; }
+            _nextUpdateTime = Time.time + 0.25f;
             ApplyFilmAndShatter();
         }
 
@@ -5412,39 +6114,39 @@ namespace J16Compat035
     [Serializable]
     public class J16ErogeMountConfigData
     {
-        // IMPORTANT: Leave ConfigVersion uninitialized (0) so legacy JSONs lacking the field always auto-upgrade to v3!
+        // IMPORTANT: Auto-upgrades legacy v1-v6 configs cleanly to v7 (Wingtip launcher rail pins recessed flush into wingtip edge, 0.000mm gap!)
         public int ConfigVersion;
-        public string Notes = "J-16 x ErogeWeaponPack 0.3.6.1 Mount Config (v3: sculpted vanilla beveled pylons + native silver launcher rails & twin adapters kept ON together, 0mm XYZ flush snapped!).";
+        public string Notes = "J-16 Mount Config v7: Wingtip launcher rail seats 0.000mm flush against wingtip metal (+0.195 inboard tucks lug pins cleanly inside wingtip, -0.52 chord alignment)!";
         public bool ShowEmptyUnderwingPylons = false;
         public bool AlwaysShowWingtipRails = true;
-        // StripForeignPylons = false -> crisp silver launchpylon1 / doubleAdapter / EWP launcher rails stay bolted directly beneath J-16 sculpted beveled pylons (FS-20 standard!)
-        public J16StationProfile BellyFront  = new J16StationProfile { OffsetX = 0f, OffsetY = +0.026f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.99f, StripForeignPylons = false };
-        public J16StationProfile BellyRear   = new J16StationProfile { OffsetX = 0f, OffsetY = +0.026f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.99f, StripForeignPylons = false };
-        public J16StationProfile UnderIntake = new J16StationProfile { OffsetX = 0f, OffsetY = +0.026f, OffsetZ =  0.00f, MinRunwayClearanceY = -2.01f, StripForeignPylons = false };
-        public J16StationProfile WingInner   = new J16StationProfile { OffsetX = 0f, OffsetY = +0.028f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = false };
-        public J16StationProfile WingMid     = new J16StationProfile { OffsetX = 0f, OffsetY = +0.028f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = false };
-        public J16StationProfile WingOuter   = new J16StationProfile { OffsetX = 0f, OffsetY = +0.028f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = false };
-        public J16StationProfile Wingtip     = new J16StationProfile { OffsetX = 0f, OffsetY = +0.022f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = false };
+        // StripForeignPylons = true uses smart arbitration: keeps multi-racks & wingtip rails, strips duplicate foreign beams!
+        public J16StationProfile BellyFront  = new J16StationProfile { OffsetX = 0f, OffsetY = +0.018f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.99f, StripForeignPylons = true };
+        public J16StationProfile BellyRear   = new J16StationProfile { OffsetX = 0f, OffsetY = +0.018f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.99f, StripForeignPylons = true };
+        public J16StationProfile UnderIntake = new J16StationProfile { OffsetX = 0f, OffsetY = +0.018f, OffsetZ =  0.00f, MinRunwayClearanceY = -2.01f, StripForeignPylons = true };
+        public J16StationProfile WingInner   = new J16StationProfile { OffsetX = 0f, OffsetY = +0.020f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = true };
+        public J16StationProfile WingMid     = new J16StationProfile { OffsetX = 0f, OffsetY = +0.020f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = true };
+        public J16StationProfile WingOuter   = new J16StationProfile { OffsetX = 0f, OffsetY = +0.020f, OffsetZ =  0.00f, MinRunwayClearanceY = -1.97f, StripForeignPylons = true };
+        public J16StationProfile Wingtip     = new J16StationProfile { OffsetX = 0f, OffsetY = +0.195f, OffsetZ = -0.52f, MinRunwayClearanceY = -1.97f, StripForeignPylons = true };
         public List<J16WeaponOverride> WeaponOverrides = new List<J16WeaponOverride>
         {
-            new J16WeaponOverride { Keyword = "KD88",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "YJ12",   ExtraX = 0f, ExtraY = +0.008f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "YJ15",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "YJ18",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "YJ20",   ExtraX = 0f, ExtraY = +0.008f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "YJ91",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "PL17",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "PL15",   ExtraX = 0f, ExtraY = +0.005f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "PL10",   ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "LS6",    ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "GB250",  ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "GB500",  ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
-            new J16WeaponOverride { Keyword = "GB6",    ExtraX = 0f, ExtraY = +0.008f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "KD88",   ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "YJ12",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "YJ15",   ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "YJ18",   ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "YJ20",   ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "YJ91",   ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "PL17",   ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "PL15",   ExtraX = 0f, ExtraY = +0.003f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "PL10",   ExtraX = 0f, ExtraY = +0.002f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "LS6",    ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "GB250",  ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "GB500",  ExtraX = 0f, ExtraY = +0.004f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
+            new J16WeaponOverride { Keyword = "GB6",    ExtraX = 0f, ExtraY = +0.006f, ExtraZ = 0.00f, StripAllNonOrdnance = false },
         };
 
         public static J16ErogeMountConfigData CreateDefault()
         {
-            return new J16ErogeMountConfigData { ConfigVersion = 3 };
+            return new J16ErogeMountConfigData { ConfigVersion = 7 };
         }
     }
 
@@ -5474,7 +6176,7 @@ namespace J16Compat035
                 if (File.Exists(cfgPath))
                 {
                     var loaded = JsonConvert.DeserializeObject<J16ErogeMountConfigData>(File.ReadAllText(cfgPath));
-                    if (loaded != null && loaded.ConfigVersion >= 3) { _cfg = loaded; return _cfg; }
+                    if (loaded != null && loaded.ConfigVersion >= 7) { _cfg = loaded; return _cfg; }
                 }
             }
             catch (Exception ex) { J16Compat035Plugin.Log?.LogWarning("[J16MountFit] Config read error, regenerating defaults: " + ex.Message); }
@@ -5484,7 +6186,7 @@ namespace J16Compat035
             {
                 Directory.CreateDirectory(Paths.ConfigPath);
                 File.WriteAllText(cfgPath, JsonConvert.SerializeObject(_cfg, Formatting.Indented));
-                J16Compat035Plugin.Log?.LogInfo("[J16MountFit] Wrote v3 mount config -> " + cfgPath);
+                J16Compat035Plugin.Log?.LogInfo("[J16MountFit] Wrote v4 smart-arbitration mount config -> " + cfgPath);
             }
             catch { }
             return _cfg;
@@ -5505,15 +6207,66 @@ namespace J16Compat035
                 || pn.IndexOf("wingtip", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        private static readonly Dictionary<Hardpoint, MeshRenderer> _wingtipBarCache = new Dictionary<Hardpoint, MeshRenderer>();
+
+        private static MeshRenderer FindNativeWingtipBar(Hardpoint hp)
+        {
+            if (hp == null || hp.transform == null) return null;
+            if (_wingtipBarCache.TryGetValue(hp, out var cached))
+            {
+                if (cached != null) return cached;
+                _wingtipBarCache.Remove(hp);
+            }
+            bool isRight = hp.transform.name.IndexOf("_R", StringComparison.OrdinalIgnoreCase) >= 0;
+            string targetName = isRight ? "J16_Pylon_Wingtip_R" : "J16_Pylon_Wingtip_L";
+            Transform root = hp.transform.parent ?? hp.transform;
+            // Search wingtip part subtree first, then full Aircraft root if nested under a visual container!
+            MeshRenderer found = null;
+            foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (mr != null && string.Equals(mr.gameObject.name, targetName, StringComparison.OrdinalIgnoreCase))
+                { found = mr; break; }
+            }
+            if (found == null)
+            {
+                var acRoot = hp.transform.GetComponentInParent<Aircraft>();
+                Transform top = acRoot != null ? acRoot.transform : hp.transform.root;
+                if (top != null)
+                {
+                    foreach (var mr in top.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        if (mr != null && string.Equals(mr.gameObject.name, targetName, StringComparison.OrdinalIgnoreCase))
+                        { found = mr; break; }
+                    }
+                }
+            }
+            if (found != null)
+            {
+                if (_wingtipBarCache.Count > 64) _wingtipBarCache.Clear();
+                _wingtipBarCache[hp] = found;
+            }
+            return found;
+        }
+
         internal static void EnforcePylonVisibility(Hardpoint hp, bool weaponLoaded)
         {
-            if (hp == null || hp.Pylon == null) return;
+            if (hp == null) return;
             var cfg = GetConfig();
             bool hasWeapon = weaponLoaded || hp.GetSpawnedPrefab() != null;
             if (IsWingtipHardpoint(hp))
-                hp.Pylon.enabled = cfg.AlwaysShowWingtipRails || hasWeapon;
-            else
+            {
+                // When a weapon IS mounted on a wingtip, hide J-16's native wingtip bar (J16_Pylon_Wingtip_L/R)
+                // so the weapon's own launcher rail seats cleanly flush onto the wingtip edge with ZERO double bar!
+                bool showNativeBar = !hasWeapon && cfg.AlwaysShowWingtipRails;
+                if (hp.Pylon != null) hp.Pylon.enabled = showNativeBar;
+                var nativeBar = FindNativeWingtipBar(hp);
+                if (nativeBar != null && nativeBar.enabled != showNativeBar)
+                    nativeBar.enabled = showNativeBar;
+            }
+            else if (hp.Pylon != null)
+            {
                 hp.Pylon.enabled = cfg.ShowEmptyUnderwingPylons || hasWeapon;
+            }
         }
 
         public void ScheduleFit(Hardpoint hp, GameObject spawned, HardpointSet set, WeaponMount mount)
@@ -5576,7 +6329,7 @@ namespace J16Compat035
                     for (int h = 0; h < hs.hardpoints.Count; h++)
                     {
                         var hp = hs.hardpoints[h];
-                        if (hp != null && hp.Pylon != null)
+                        if (hp != null && (hp.Pylon != null || IsWingtipHardpoint(hp)))
                             EnforcePylonVisibility(hp, hp.GetSpawnedPrefab() != null);
                     }
                 }
@@ -5649,9 +6402,20 @@ namespace J16Compat035
             foreach (var cam in spawned.GetComponentsInChildren<Camera>(true)) cam.enabled = false;
             foreach (var al in spawned.GetComponentsInChildren<AudioListener>(true)) al.enabled = false;
 
-            // 2. Strip foreign EWP white pylons / beams / adapters!
+            // 2. SMART ANTI-DOUBLE-PYLON ARBITRATION (v4.1):
+            //    - ALWAYS preserves ALL multi-mount racks/adapters (triple/double/quad/TER/MER/pods: e.g. bomb_glide1_triple
+            //      `pylon`, bomb_250_triple `pylon`, AGM1_triple `pylon`, AAM2_triple `doubleAdapter`+`pylon_L/R/B`, IRMS1 `Cube`!)
+            //    - Strips ONLY explicit foreign EWP duplicate pylon adapters (stock_*, EWP_StockPylon, EWP_Suspension)
+            //      or oversized single-weapon foreign beams (>26cm) on painted underwing stations & duplicate wingtip rails!
+            bool isTip = IsWingtipHardpoint(hp);
+            bool hasOwnPylon = (hp.Pylon != null) || isTip;
             bool stripForeign = prof.StripForeignPylons;
-            bool stripAllNonOrd = (ammoCount <= 1) && (ordnanceRoots.Count > 0) && (ov == null || ov.StripAllNonOrdnance);
+            string spLow = (spawned.name ?? "").ToLowerInvariant();
+            string mkLow = (job.Mount != null ? (job.Mount.jsonKey ?? "") : "").ToLowerInvariant();
+            bool isMultiMount = ammoCount >= 2
+                || spLow.Contains("triple") || spLow.Contains("double") || spLow.Contains("quad")
+                || spLow.Contains("pod") || spLow.Contains("_x2") || spLow.Contains("_x3") || spLow.Contains("_x4")
+                || mkLow.Contains("triple") || mkLow.Contains("double") || mkLow.Contains("quad") || mkLow.Contains("pod");
 
             if (stripForeign)
             {
@@ -5662,40 +6426,77 @@ namespace J16Compat035
 
                     string rn = (r.gameObject.name ?? "").ToLowerInvariant();
                     string pn = r.transform.parent != null ? (r.transform.parent.name ?? "").ToLowerInvariant() : "";
-                    bool isKnownForeignPylon = rn.StartsWith("stock_") || pn.StartsWith("stock_")
+
+                    bool isCompactRailOrRack = rn.Contains("launchpylon") || rn.Contains("doubleadapter")
+                        || rn.Contains("triple") || rn.Contains("rail") || rn.Contains("lau")
+                        || rn.Contains("apu") || rn.Contains("aku") || rn.Contains("rack")
+                        || rn.Contains("ter") || rn.Contains("mer") || rn.Contains("adapter")
+                        || rn.Contains("launcher") || rn.Contains("pod");
+                    bool isExplicitEwpAdapter = rn.StartsWith("stock_") || pn.StartsWith("stock_")
                         || rn.Contains("ewp_stockpylon") || pn.Contains("ewp_stockpylon")
-                        || rn.Contains("ewp_suspension") || pn.Contains("ewp_suspension")
-                        || rn.Contains("pylon") || pn.Contains("pylon")
-                        || rn.Contains("adapter") || pn.Contains("adapter");
+                        || rn.Contains("ewp_suspension") || pn.Contains("ewp_suspension");
+                    bool isExplicitDuplicateBeam = isExplicitEwpAdapter
+                        || rn.Contains("wingpylon") || rn.Contains("pylon_body");
 
-                    if (stripAllNonOrd || isKnownForeignPylon)
+                    float meshH = 0f, meshL = 0f;
+                    if (r is MeshRenderer mrCheck)
                     {
-                        r.enabled = false;
-                        continue;
-                    }
-
-                    // For multi-racks (x2/x3): hide tall/long foreign aircraft beams (>0.30m tall or >2.5m long)
-                    // while keeping compact ejector rack crossbars bridging twin/triple missiles!
-                    if (ammoCount >= 2 && r is MeshRenderer mr)
-                    {
-                        var mf = mr.GetComponent<MeshFilter>();
+                        var mf = mrCheck.GetComponent<MeshFilter>();
                         if (mf != null && mf.sharedMesh != null)
                         {
                             Vector3 sz = Vector3.Scale(mf.sharedMesh.bounds.size, r.transform.lossyScale);
-                            if (Mathf.Abs(sz.y) > 0.30f || Mathf.Abs(sz.z) > 2.50f)
-                                r.enabled = false;
+                            meshH = Mathf.Abs(sz.y);
+                            meshL = Mathf.Abs(sz.z);
                         }
+                    }
+
+                    if (isTip)
+                    {
+                        // J-16's native wingtip bar is hidden when loaded -> KEEP the weapon's own clean wingtip launcher rail!
+                        // Strip ONLY explicit foreign EWP full-pylon adapter wrappers (stock_*, ewp_stockpylon, ewp_suspension).
+                        if (isExplicitEwpAdapter)
+                            r.enabled = false;
+                    }
+                    else if (isMultiMount)
+                    {
+                        // Multi-weapon racks (triple/double/quad TER/MER/pod): ALWAYS preserve the rack structure!
+                        // Strip ONLY explicit EWP foreign stock pylon wrapper beams.
+                        if (isExplicitEwpAdapter)
+                            r.enabled = false;
+                    }
+                    else if (hasOwnPylon)
+                    {
+                        // Single-weapon mount on painted conformal J-16 underwing pylon -> strip duplicate oversized foreign beams,
+                        // keep compact launcher rails (<= 0.26m tall)!
+                        bool oversizedForeign = (meshH > 0.26f || meshL > 2.75f);
+                        if (isExplicitDuplicateBeam || (oversizedForeign && !isCompactRailOrRack) || (ov != null && ov.StripAllNonOrdnance))
+                            r.enabled = false;
+                    }
+                    else
+                    {
+                        // Flush belly/intake station (no separate J-16 pylon) -> keep compact rails & racks, strip only absurdly tall beams (> 0.34m)
+                        if (meshH > 0.34f || (isExplicitDuplicateBeam && meshH > 0.26f))
+                            r.enabled = false;
                     }
                 }
             }
 
-            // 3. Compute exact 8-corner 3D Mesh.bounds of remaining visible ordnance/racks in hp.transform local space!
+            // 3. SMART TIERED FIN-EXCLUDED ALIGNMENT (v4):
+            //    Separately measure Rack/Rail meshes vs Ordnance meshes in hp.transform local space!
+            //      * Tier A (Rack/Rail present): snap TOP of launcher rail/rack (rackMax.y) 0mm flush onto pylon bottom
+            //        -> NEVER pushed upward by tall protruding missile cruciform/tail fins!
+            //      * Tier B (Bare ordnance, no rack): sample actual Mesh vertices along the central fuselage spine band
+            //        (excluding thin protruding cruciform tail fins!) -> zero fin-into-wing clipping!
             Matrix4x4 hpInv = hp.transform.worldToLocalMatrix;
-            Vector3 bMin = new Vector3( float.MaxValue,  float.MaxValue,  float.MaxValue);
-            Vector3 bMax = new Vector3( float.MinValue,  float.MinValue,  float.MinValue);
-            int validMeshCount = 0;
+            Vector3 allMin  = new Vector3( float.MaxValue,  float.MaxValue,  float.MaxValue);
+            Vector3 allMax  = new Vector3( float.MinValue,  float.MinValue,  float.MinValue);
+            Vector3 rackMin = new Vector3( float.MaxValue,  float.MaxValue,  float.MaxValue);
+            Vector3 rackMax = new Vector3( float.MinValue,  float.MinValue,  float.MinValue);
+            int allMeshCount = 0;
+            int rackMeshCount = 0;
+            var ordMeshRenderers = new List<MeshRenderer>(4);
 
-            void AccumulateRenderer(Renderer r)
+            void AccumulateBounds(Renderer r, ref Vector3 mn, ref Vector3 mx, ref int cnt)
             {
                 if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) return;
                 if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) return;
@@ -5721,32 +6522,85 @@ namespace J16Compat035
                 for (int sz = -1; sz <= 1; sz += 2)
                 {
                     Vector3 pt = l2hp.MultiplyPoint3x4(new Vector3(c.x + sx * e.x, c.y + sy * e.y, c.z + sz * e.z));
-                    if (pt.x < bMin.x) bMin.x = pt.x; if (pt.x > bMax.x) bMax.x = pt.x;
-                    if (pt.y < bMin.y) bMin.y = pt.y; if (pt.y > bMax.y) bMax.y = pt.y;
-                    if (pt.z < bMin.z) bMin.z = pt.z; if (pt.z > bMax.z) bMax.z = pt.z;
+                    if (pt.x < mn.x) mn.x = pt.x; if (pt.x > mx.x) mx.x = pt.x;
+                    if (pt.y < mn.y) mn.y = pt.y; if (pt.y > mx.y) mx.y = pt.y;
+                    if (pt.z < mn.z) mn.z = pt.z; if (pt.z > mx.z) mx.z = pt.z;
                 }
-                validMeshCount++;
+                cnt++;
             }
 
-            // Always include ALL visible meshes (both native/EWP weapon rack AND missile bodies) so the TOP of the weapon's own rack
-            // snaps 0mm flush right into J-16's painted conformal pylon (Wing1/2/3), belly/intake skin (Sets 1/2), or wingtip rail (Set 6)!
             foreach (var r in spawned.GetComponentsInChildren<Renderer>(true))
-                AccumulateRenderer(r);
-            if (validMeshCount == 0) return;
+            {
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+                AccumulateBounds(r, ref allMin, ref allMax, ref allMeshCount);
+                if (IsUnderOrdnance(r.transform))
+                {
+                    if (r is MeshRenderer omr) ordMeshRenderers.Add(omr);
+                }
+                else
+                {
+                    AccumulateBounds(r, ref rackMin, ref rackMax, ref rackMeshCount);
+                }
+            }
+            if (allMeshCount == 0) return;
+
+            // Compute exact top attach Y: prefer rack/rail top; if bare ordnance, compute fin-excluded fuselage spine Y!
+            float attachTopY = allMax.y;
+            string alignMode = "all";
+            if (rackMeshCount > 0)
+            {
+                attachTopY = rackMax.y;
+                alignMode = "railTop";
+            }
+            else if (ordMeshRenderers.Count > 0)
+            {
+                // Sample central fuselage spine vertices (middle 55% length, narrow X band around center) to exclude tail/wing fins!
+                float midZ  = 0.5f * (allMin.z + allMax.z);
+                float halfZ = Mathf.Max(0.10f, 0.275f * (allMax.z - allMin.z));
+                float midX  = 0.5f * (allMin.x + allMax.x);
+                float halfX = Mathf.Max(0.05f, 0.24f * (allMax.x - allMin.x));
+                float spineMaxY = float.MinValue;
+                int spineHits = 0;
+
+                for (int mi = 0; mi < ordMeshRenderers.Count; mi++)
+                {
+                    var mf = ordMeshRenderers[mi].GetComponent<MeshFilter>();
+                    if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                    var verts = mf.sharedMesh.vertices;
+                    if (verts == null || verts.Length == 0) continue;
+                    Matrix4x4 l2hp = hpInv * ordMeshRenderers[mi].transform.localToWorldMatrix;
+                    int stride = Mathf.Max(1, verts.Length / 1024);
+                    for (int vi = 0; vi < verts.Length; vi += stride)
+                    {
+                        Vector3 pt = l2hp.MultiplyPoint3x4(verts[vi]);
+                        if (Mathf.Abs(pt.z - midZ) <= halfZ && Mathf.Abs(pt.x - midX) <= halfX)
+                        {
+                            if (pt.y > spineMaxY) spineMaxY = pt.y;
+                            spineHits++;
+                        }
+                    }
+                }
+                if (spineHits >= 8 && spineMaxY > allMin.y && spineMaxY <= allMax.y)
+                {
+                    attachTopY = spineMaxY;
+                    alignMode = "spineNoFin";
+                }
+            }
 
             // 4. Snap 0mm flush onto station anchor + apply optional per-weapon config override!
             float ex = ov != null ? ov.ExtraX : 0f;
             float ey = ov != null ? ov.ExtraY : 0f;
             float ez = ov != null ? ov.ExtraZ : 0f;
 
-            float dx = -0.5f * (bMin.x + bMax.x) + prof.OffsetX + ex;
-            float dy = -bMax.y + prof.OffsetY + ey;
-            float dz = -0.5f * (bMin.z + bMax.z) + prof.OffsetZ + ez;
+            float dx = -0.5f * (allMin.x + allMax.x) + prof.OffsetX + ex;
+            float dy = -attachTopY + prof.OffsetY + ey;
+            float dz = -0.5f * (allMin.z + allMax.z) + prof.OffsetZ + ez;
 
             // Runway tarmac clearance safety (only for vertical non-wingtip mounts when aircraft is grounded/intact)
-            if (_ac != null && !IsWingtipHardpoint(hp))
+            if (_ac != null && !isTip)
             {
-                Vector3 lowestWorld = hp.transform.TransformPoint(new Vector3(0.5f * (bMin.x + bMax.x) + dx, bMin.y + dy, 0.5f * (bMin.z + bMax.z) + dz));
+                Vector3 lowestWorld = hp.transform.TransformPoint(new Vector3(0.5f * (allMin.x + allMax.x) + dx, allMin.y + dy, 0.5f * (allMin.z + allMax.z) + dz));
                 float lowestRootY = _ac.transform.InverseTransformPoint(lowestWorld).y;
                 if (lowestRootY < prof.MinRunwayClearanceY)
                     dy += (prof.MinRunwayClearanceY - lowestRootY);
@@ -5759,7 +6613,7 @@ namespace J16Compat035
                 if (!job.FittedOnce)
                 {
                     job.FittedOnce = true;
-                    J16Compat035Plugin.Log?.LogInfo($"[J16MountFit] Snapped '{spawned.name}' on '{hp.transform.name}' delta=({dx:F3},{dy:F3},{dz:F3}) boundsY=[{bMin.y:F2}..{bMax.y:F2}] Z=[{bMin.z:F2}..{bMax.z:F2}]");
+                    J16Compat035Plugin.Log?.LogInfo($"[J16MountFit] Snapped '{spawned.name}' on '{hp.transform.name}' ({alignMode}) delta=({dx:F3},{dy:F3},{dz:F3}) topY={attachTopY:F2} allY=[{allMin.y:F2}..{allMax.y:F2}]");
                 }
             }
         }

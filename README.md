@@ -1,13 +1,14 @@
 # Shenyang J-16 Strike Flanker — Nuclear Option 0.35 Flagship Mod
 
 [![Game](https://img.shields.io/badge/Nuclear%20Option-0.35.4%20(Unity%206)-0b6bcb)](#installation--安装说明)
-[![Blueprinter](https://img.shields.io/badge/Blueprinter-2.2.1-2ea44f)](#installation--安装说明)
+[![Blueprinter](https://img.shields.io/badge/Blueprinter-2.2.2-2ea44f)](#installation--安装说明)
 [![RefuelPortV1](https://img.shields.io/badge/Aerial%20Refueling-C--31F%20%2F%20ERS%20RefuelPortV1-6f42c1)](#5-retractable-aerial-refueling-probe--cockpit-voice-alerts--伸缩受油管与语音告警)
-[![Release](https://img.shields.io/badge/Release-J16__1.5.3-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
+[![BetterWeather](https://img.shields.io/badge/Better%20Weather-CanopyRain%20Compat-1f6feb)](#1-modern-sculpted-tandem-3d-cockpit--zero-occlusion-optics--现代双座-3d-座舱与零遮挡航电)
+[![Release](https://img.shields.io/badge/Release-J16__1.6.0-orange)](https://github.com/milegerackerman/Shenyang_J16/releases)
 
-Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole strike fighter mod for **Nuclear Option 0.35**, featuring a 34-part physical breakup airframe with double-sided 3D aviation internals & KLJ-7A AESA radar bay, a modern sculpted tandem 3D cockpit with AVIC boot sequence, live dual MFDs, real rear-view mirrors, and zero-occlusion EOTS optics, 8× 4K PBR liveries with matching damage maps, twin WS-15 turbofans with articulated nozzle iris petals, custom Flanker C* FLCS with Pugachev's Cobra authority, authentic 30 mm GSh-30-1 autocannon, 12 sculpted conformal pylons with 3rd-party weapon pack auto-fitting, a 2-stage telescoping refueling probe (`RefuelPortV1`), Gemini Catgirl PLAAF cockpit voice warnings, and a deeply configurable multi-ship Ace / Boss AI system.
+Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole strike fighter mod for **Nuclear Option 0.35**, featuring a 34-part physical breakup airframe with double-sided 3D aviation internals & KLJ-7A AESA radar bay, a modern sculpted tandem 3D cockpit with AVIC boot sequence, live dual MFDs, native 0.35.4 HMD Weapons/Countermeasures support, real gaze-culled rear-view mirrors, Better Weather canopy rain/frost/icing compatibility, and zero-occlusion EOTS optics, 8× 4K PBR liveries with matching damage maps, twin WS-15 turbofans with idle-convergent articulated nozzle iris petals, vanilla-first FS-20 style airflow & supersonic vapor cones + silky curved LERX vortices, fully automatic **PTK-10-2 twin cruciform landing drag chute** with real split-cone 4K-painted tail-sting bay doors, custom Flanker C* FLCS with Pugachev's Cobra authority, authentic 30 mm GSh-30-1 autocannon, 120 countermeasures, 12 conformal stations with deterministic vanilla-mirrored 3rd-party weapon pack compatibility & flush auto-hiding wingtip rails, a 2-stage telescoping refueling probe (`RefuelPortV1`), bilingual PLAAF cockpit voice warnings, comprehensive CPU/GPU performance presets, and a deeply configurable multi-ship Ace / Boss AI system.
 
-面向 **Nuclear Option 0.35** 的高完成度 **沈阳歼-16（J-16 Block-II）双座重型多用途战斗轰炸机** 旗舰 Mod：对标原版 KR-67 的 34 部件真物理解体与双面 3D 航空内构（含 KLJ-7A 有源相控阵雷达舱与 WS-15 发动机舱）、现代全立体双座 3D 座舱（AVIC 开机动画、双 MFD 军规显控、真·实景后视镜、零遮挡光电瞄准视角）、8 套 4K PBR 涂装与配套战损贴图、双发 WS-15 峨眉动力与可动收敛片、自研侧卫数字 C* 飞控与平飞普加乔夫眼镜蛇机动、30mm GSh-30-1 航炮与专属音效、12 挂架共形原版斜切挂架 + 第三方武器包自动贴合、两级伸缩空中加油探管（原生适配 C-31F / ERS）、解放军空军风“Gemini 猫娘”智能语音告警，以及支持多机去重 / WSO 反辐射反舰 / 眼镜蛇反杀 / 对弹拦截（MCM）与全项可调开关的专属 J-16 王牌 AI。
+面向 **Nuclear Option 0.35** 的高完成度 **沈阳歼-16（J-16 Block-II）双座重型多用途战斗轰炸机** 旗舰 Mod：对标原版 KR-67 的 34 部件真物理解体与双面 3D 航空内构（含 KLJ-7A 有源相控阵雷达舱与 WS-15 发动机舱）、现代全立体双座 3D 座舱（AVIC 开机动画、双 MFD 军规显控、原生 0.35.4 HMD 武器/干扰弹显示、实景后视镜与 Better Weather 座舱雨滴霜雾原生软兼容、零遮挡光电瞄准视角）、8 套 4K PBR 写实涂装与配套战损贴图、双发 WS-15 峨眉动力与慢车收缩可动收敛片、原版 FS-20 级写实翼尖涡/跨音速/超音速机翼水汽与丝滑贴体边条涡、全自动 **PTK-10-2 双联十字减速伞**（实时切割 4K 涂装尾椎双开伞舱门）、自研侧卫数字 C* 飞控与平飞普加乔夫眼镜蛇机动、30mm GSh-30-1 航炮、120 发干扰弹（陆基纯正构型）、原版战机镜像挂载引擎与零缝隙翼尖挂架、两级伸缩空中加油探管（原生适配 C-31F / ERS）、中英双语智能语音告警、全链路 CPU/GPU 性能优化档位，以及支持多机去重 / WSO 反辐射反舰 / 眼镜蛇反杀 / 对弹拦截（MCM）与全项可调开关的专属 J-16 王牌 AI。
 
 ---
 
@@ -35,10 +36,10 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 
 ### 1. Modern Sculpted Tandem 3D Cockpit & Zero-Occlusion Optics / 现代双座 3D 座舱与零遮挡航电
 - **Full Dual-Seat Tandem Crew & Native Dual Ejection**: Front pilot + rear WSO crew member (`Aircraft.pilots[2]`) seated in sculpted K-36DM seats with authentic staggered rocket ejection (Rear WSO ejects first → 0.25 s later Front Pilot, diverging left/right).
-- **AVIC Boot Animation, Live Dual 2K MFDs + ISFD, Avionics BSOD & 3-Tier Shattered Glass (`v15.3`)**: Custom 4.2 s AVIC startup BIT sequence transitioning into live **KLJ-7A AESA TWS B-Scope**, **TargetCam / EOTS PiP**, **WS-15 Twin FADEC gauges**, **12-Station SMS**, and dedicated **ISFD** standby attitude display — throttled cleanly in 1st-person only with 10 Hz Day/Night dimming, purple anti-glare canopy coating, **3-tier procedural spiderweb shattered glass** across bubble canopy / windscreen / HUD combiner on combat damage, **military cobalt-blue Avionics Kernel Fault BSOD** across all 7 front & rear WSO displays on catastrophic damage, and **native Nuclear Option 0.35.4 3D Physical HUD** support (`Multirole1_PhysicalHUDExtras`).
-- **Real Framed Rear-View Mirrors**: Live rendered rear-view mirrors with black anodized bezels and night dimming.
-- **Zero-Occlusion `TargetCam` Guard (`v14.4`)**: External chin/tail/belly camera mounts paired with a per-pass URP `RenderPipelineManager` own-airframe occlusion guard — 0% internal bulkhead or nose cone obstruction across full 360° tracking (including aerial refueling rendezvous).
-- **Watertight Rainproof Canopy Shield (`v15.1`)**: Fitted convex Layer-14 canopy MeshCollider (`J16_Canopy_RainShield`) paired with a zero-GC runtime rain-particle interior sweeper — blocks raindrops from 3rd-party weather/rain mods cleanly on the closed glass while naturally opening when the canopy lifts or jettisons.
+- **AVIC Boot Animation, Live Dual 2K MFDs + ISFD, Native HMD Weapons/CM, Avionics BSOD & 3-Tier Shattered Glass (`v1.6.0`)**: Custom 4.2 s AVIC startup BIT sequence transitioning into live **KLJ-7A AESA TWS B-Scope**, **TargetCam / EOTS PiP**, **WS-15 Twin FADEC gauges**, **12-Station SMS**, live **120-round `CM` & `CHUTE` annunciators**, and dedicated **ISFD** standby attitude display — scheduled strictly at 1 camera/frame with 10 Hz Day/Night dimming, purple anti-glare canopy coating, **3-tier procedural spiderweb shattered glass**, **military cobalt-blue Avionics Kernel Fault BSOD** across all 7 front & rear WSO displays on catastrophic damage, and **native Nuclear Option 0.35.4 3D Physical HUD + HMD `Weapons and countermeasures`** adapters (`PhysicalWeaponIndicator` / `PhysicalCounterMeasureIndicator`) with crisp look-down legibility.
+- **Real Gaze-Culled Rear-View Mirrors & CPU/GPU Performance Presets (`v1.6.0`)**: Live rendered rear-view mirrors with black anodized bezels, night dimming, occlusion culling, automatic look-away pause, and selectable `[Performance] PerformancePreset` (`Balanced` / `High` / `Performance`) + `EnableRealRearviewMirror` toggle — preserving full 4K PBR liveries while minimizing cockpit frame-time and distant AI overhead.
+- **Zero-Occlusion `TargetCam` Guard & Clean Radar Lock (`v1.6.0`)**: External chin/tail/belly camera mounts paired with a full-airframe URP `RenderPipelineManager` occlusion guard and `depthBuffer=0` Studio RTs — 0% internal bulkhead occlusion and zero radar-lock black artifacts across full 360° tracking.
+- **Better Weather (`CanopyRain`) Native Soft-Compat & Watertight Canopy Shield (`v1.6.0`)**: Zero-dependency runtime adapter (`J16BetterWeatherCompat`) mapping exact `J16_Canopy` bubble + `J16_CockpitPod` fixed forward windshield for Better Weather rain/streaks/snow/frost/cloud icing, keeping all cockpit interiors & MFDs bone-dry while allowing wet exterior airframe sheen and instant ejection acoustics; retains standalone convex rain shield when Better Weather is not installed.
 - **Down-Lock Nose Gear Headlight Guard (`v14.4`)**: Real fighter down-lock microswitch cuts the 2000-intensity nose headlight during gear transit, with a strict `-14°` downward `22°` spotlight cone so zero light ever bleeds into the cockpit.
 
 ### 2. 34-Part Physical Breakup, Double-Sided 3D Internals & 8× 4K PBR Liveries / 34 部件解体、双面内构与 8 套 4K 涂装
@@ -56,14 +57,16 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
   7. `PLAAF J-11B Blacknose` — 解放军空军黑头 J-11B 涂装
   8. `Aggressor Splinter` — 假想敌蓝灰碎斑迷彩
 
-### 3. Twin WS-15 Propulsion, Flanker Digital C* FLCS & Authentic Audio / 双发 WS-15、侧卫数字飞控与音效
-- **Twin WS-15 Propulsion, Swept Hydraulic Flaperons & Volumetric Flanker Vortices (`v15.1`)**: **370 kN total wet thrust** (`2× 112 kN dry + 2× 73 kN AB`), Mach 2.3+ dash, mechanical 16-sector articulated convergent-divergent nozzle petals, spinning intake fans, dorsal airbrake with 2-stage telescoping hydraulic ram, animated nose-wheel steering, exact 20.2°/24.2° swept-hinge smooth hydraulic flaps/ailerons + 11.2° swept rudders (including automatic high-AoA maneuvering flaperons), and **DCS-grade volumetric curved dual-shell LERX strake vortex tubes + airfoil-hugging swept over-wing condensation sheets + sun/night-adaptive lighting**.
+### 3. Twin WS-15 Propulsion, Auto PTK-10-2 Drag Chute, FS-20 Style Airflow & Flanker FLCS / 双发 WS-15、自动双联减速伞、写实气流与飞控
+- **Twin WS-15 Propulsion & True Convergent-Divergent Nozzle Schedule (`v1.6.0`)**: **370 kN total wet thrust** (`2× 112 kN dry + 2× 73 kN AB`), Mach 2.3+ dash, mechanical 16-sector articulated nozzles tightly converged at Idle (`-13.5°`, including hangar/spawn) → MIL Dry (`-9.5°`) → hydraulically flaring wide open (`+6.5°`) in Afterburner, spinning intake fans, dorsal airbrake with 2-stage telescoping hydraulic ram, animated nose-wheel steering, and exact 20.2°/24.2° swept-hinge hydraulic flaperons + 11.2° swept rudders.
+- **Fully Automatic PLAAF PTK-10-2 Twin Cruciform Drag Chute (`v1.6.0`)**: Zero-hotkey fully automatic landing braking parachute housed inside **real runtime mesh-sliced conformal tail-sting clamshell bay doors** (`J16_Tail_Center` aft cone split into Left & Right curved half-cones synced live to all 8 4K PBR liveries, swinging open `±64°` to reveal a recessed dark chute bay cavity). Auto-deploys on firm touchdown (`WeightOnWheel` + idle/braking, player & AI J-16s alike), applies realistic quadratic drag (`CdA = 24.5 m²`, cutting landing roll ~55%), auto-jettisons on go-around (`>72%` throttle) or slow taxi (`<11.5 m/s`), shears safely above `145 m/s`, auto-repacks on airbase rearm or full stop, and features twin sculpted 4-arm PLAAF cream/orange ripstop canopies, single-drawcall 24-segment braided rigging, floating-origin immunity, and procedural 44.1 kHz pneumatic mortar-pop & release audio.
+- **Vanilla-First FS-20 Style Airflow & Supersonic Vapor System (`v1.6.0`)**: Clones live 0.35.4 `SmallFighter1` (FS-20 Vortex) clean wingtip trails (`1` PS/side, zero zigzag), translucent `CloudAware/Particles/Lit` over-wing condensation mist (extended into supersonic Mach 1.2–2.2 high-G pulls), widened transonic/supersonic Mach shock cone, twin high-altitude contrails, and silky 3-vane conformal curved LERX strake vortex ribbons.
 - **Dual-Zone Flanker C* FLCS**: Crisp high-G combat authority with zero-PIO takeoff smoothing (Flight Assist ON) and zero-drift constant-altitude **Pugachev's Cobra** super-maneuverability (Flight Assist OFF).
-- **30 mm GSh-30-1 Autocannon & Takeoff BGM**: Real right-LERX 30 mm cannon with custom cockpit burst/stop audio + studio *The Dragon's Roar (且听龙吟)* takeoff music.
+- **30 mm GSh-30-1 Autocannon, 120 Countermeasures & Takeoff BGM (`v1.6.0`)**: Real right-LERX 30 mm cannon with custom cockpit burst/stop audio, **120-round expendable flares/chaff** (`[Countermeasures] FlareAmmoCount = 120`, synced across spawn & airbase rearm), authentic land-based PLAAF configuration (optional carrier Tail Hook removed for clean 7-slot stations), and studio *The Dragon's Roar (且听龙吟)* takeoff music.
 
-### 4. Conformal Sculpted Pylons & 3rd-Party Weapon Packs / 12 挂架共形挂架与武器包自动适配
-- **8 Hardpoint Sets / 12 Conformal Stations & 3rd-Party Mod Quarantine (`v15.2 / v15.3`)**: Sculpted beveled fighter pylons + **permanent 3.67 m 1,489-vert sculpted Flanker `APU-73` horizontal wingtip launch rails** (always visible even when clean, with nav-lights seated in the rail teardrop blisters) + optional carrier **Tail Hook** (Set 7), protected by a J-16 Hardpoint Freedom Guard (`HardpointIndex 0..13`, Prefix + `Priority.Last` Postfix defense against external blocking hooks such as `MRB-100 Centurion`), strict non-weapon/utility filtering (eliminating `UIPlus 0.4.1` hover NREs on foreign `UH60L` / `CFA44` mounts), configurable `ExcludeMountKeys` / `ExternalWeaponMode`, and automatic empty-loadout culprit quarantine.
-- Soft-dependency auto-adapter (`J16MountAutoFitter` + `J16_ErogeMountConfig.json`) for **ErogeWeaponPack (0.3.6+)** and **AryxWeaponsPack (1.1.3+)** — preserves native launcher rails cleanly with automatic under-intake clearance guards.
+### 4. Conformal Sculpted Pylons & Deterministic Weapon-Pack Compat / 12 挂架共形挂架与原版镜像挂载兼容
+- **7 Clean Hardpoint Sets / 12 Conformal Stations (`v1.6.0`)**: Sculpted beveled fighter pylons + **smart auto-hiding Flanker `APU-73` wingtip rails** (visible when clean; automatically yields to the mounted missile's own launcher rail snapped `0.000 mm` flush into the wingtip edge with zero gap!), protected by a J-16 Hardpoint Freedom Guard against external preclusion locks.
+- **Deterministic `MirrorVanillaFighters` Engine & Multi-Rack Preservation (`v1.6.0`)**: Live-mirrors legal non-bay external weapons from vanilla `Multirole1` / `Fighter1` / `SmallFighter1` for 0% utility-pod pollution, 100% automatic compatibility with **ErogeWeaponPack (0.3.6+)**, **AryxWeaponsPack (1.1.3+)**, and future weapon packs, deterministic multiplayer `VetLoadout` legality, and smart `J16MountAutoFitter` alignment preserving all vanilla/modded triple, double, quad & pod racks cleanly.
 
 ### 5. Retractable Aerial Refueling Probe & Cockpit Voice Alerts / 伸缩受油管与语音告警
 - **RefuelPortV1 Standard Compliance**: 2-stage mechanical flush-stowed telescoping refueling probe (`J16_RefuelDoor_Hinge` → `J16_RefuelProbe_Hinge` → `J16_RefuelProbe_Telescope`) with night inspection spotlight; natively supported by **C-31F (1.10.0+)** and **ERS (1.6.0+)** for both Player and AI aerial refueling, plus manual `F8` toggle.
@@ -82,18 +85,18 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 ### Prerequisites / 前置依赖
 1. **Nuclear Option `0.35.4+`**
 2. **[BepInEx 5.4.x](https://github.com/BepInEx/BepInEx/releases)**
-3. **Blueprinter `2.2.1+`**
-4. *(Optional / 可选)* `ErogeWeaponPack`, `AryxWeaponsPack`, `C-31F Tanker` / `ERS` — automatically detected if installed; not required.
+3. **Blueprinter `2.2.2+`**
+4. *(Optional / 可选)* `Better Weather (CanopyRain)`, `ErogeWeaponPack`, `AryxWeaponsPack`, `C-31F Tanker` / `ERS` — automatically detected if installed; none required.
 
 ### Install Steps / 安装步骤
-1. Download **`Shenyang_J16_1.5.3.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
+1. Download **`Shenyang_J16_1.6.0.zip`** from the [Releases](https://github.com/milegerackerman/Shenyang_J16/releases) page.
 2. Extract both files into your game's `BepInEx\plugins\` folder:
    ```text
    <Nuclear Option>\BepInEx\plugins\
      ├── J16_StrikeFlanker_1.0.0.nobp
      └── J16_Compat035.dll
    ```
-3. Launch Nuclear Option and select **J-16 Strike Flanker** ($114M) at any airbase hangar or carrier deck.
+3. Launch Nuclear Option and select **J-16 Strike Flanker** ($114M) at any airbase hangar.
 4. *(Optional)* Customize AI switches, cockpit voice alerts, and refueling hotkey in:
    `BepInEx\config\com.j16.compat035.cfg` (auto-generated on first launch).
 
@@ -118,8 +121,12 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
 | `[CockpitVoice]` | `EnableCatgirlVoiceAlerts` / `EnableRadarLockVoice` | `true` / `true` | Master toggle & separate radar-lock voice toggle |
 | `[CockpitVoice]` | `RadarLockCooldownSec` / `MissileAlertCooldownSec` | `25.0` / `14.0` | Edge-triggered radar lock & per-missile repeat intervals |
 | `[CockpitVoice]` | `CatgirlVoiceMuteKey` | `None` | Optional in-flight hot-mute key (e.g. `F9`) |
-| `[HUD]` | `EnablePhysicalHUD` | `true` | Enable native Nuclear Option 0.35.4 3D Physical HUD (`Multirole1_PhysicalHUDExtras`) |
-| `[WeaponPacks]` | `ExternalWeaponMode` | `AllValidExternal` | `AllValidExternal` (strict filter + auto-quarantine) / `KnownWeaponPacksOnly` (fastest UIPlus menu) / `Off` |
+| `[HUD]` | `EnablePhysicalHUD` | `true` | Enable native Nuclear Option 0.35.4 3D Physical HUD + HMD `Weapons and countermeasures` |
+| `[Compatibility]` | `EnableBetterWeatherCompat` | `true` | Auto soft-compat with Better Weather (`CanopyRain`) for exact canopy/windshield rain & dry cockpit |
+| `[Countermeasures]` | `FlareAmmoCount` | `120` | Total expendable flares/chaff capacity (persists across spawn & airbase rearm) |
+| `[DragChute]` | `EnableDragChute` / `AutoDeployOnTouchdown` / `AutoJettisonOnSlowOrGoAround` | `true` / `true` / `true` | Fully automatic PTK-10-2 twin cruciform drag chute with split-cone painted tail bay doors (no hotkey needed) |
+| `[Performance]` | `PerformancePreset` / `EnableRealRearviewMirror` | `Balanced` / `true` | `Balanced` (1-cam/frame MFDs, 512×192 14Hz gaze-culled mirror, distant AI LOD) / `High` / `Performance` (4K liveries preserved) |
+| `[WeaponPacks]` | `HardpointCompatMode` | `MirrorVanillaFighters` | `MirrorVanillaFighters` (recommended — live-mirrors legal vanilla fighter external weapons for 100% MP & weapon-pack compat) / `AllValidExternal` / `KnownWeaponPacksOnly` / `VanillaOnly` |
 | `[WeaponPacks]` | `ExcludeMountKeys` | *(built-in list)* | Comma/semicolon substrings excluded from external auto-registration (`baanish_centurion_wing_pods`, `uh60l_`, `cfa44_`, etc.) |
 | `[Airframe]` | `AirframeStrengthMultiplier` | `2.8` | Structural joint break-force/torque multiplier (`1.0–6.0`; prevents 15G–18G mid-air breakup while preserving combat/crash breakup) |
 | `[Airframe]` | `IndestructibleCockpit` | `true` | Keep armored tandem cockpit survival cell intact & attached to both pilots + 1st-person camera on destruction |
@@ -147,6 +154,8 @@ Playable **Shenyang J-16 Block-II Strike Flanker** twin-seat heavy multirole str
     │   ├── J16Compat035Plugin.cs
     │   ├── J16CockpitAvionics.cs
     │   ├── J16V14Systems.cs
+    │   ├── J16BetterWeatherCompat.cs
+    │   ├── J16DragChute.cs
     │   ├── J16_Mil_Atlas_Backdrop.png
     │   ├── J16_ISFD_Overlay.png
     │   └── J16_AVIC_BootLogo.png

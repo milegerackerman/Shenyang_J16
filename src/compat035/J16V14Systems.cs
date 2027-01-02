@@ -373,21 +373,22 @@ namespace J16Compat035
                     var land = J16Compat035Plugin.GetField<Transform>(tc, "camMountLanding");
                     if (fwd != null)
                     {
-                        fwd.position = transform.TransformPoint(new Vector3(0.0f, -0.58f, +10.80f));
+                        // Ahead of J-16 nose radome chin EOTS so nearClipPlane never intersects radome!
+                        fwd.position = transform.TransformPoint(new Vector3(0.0f, -0.68f, +11.35f));
                         fwd.localEulerAngles = Vector3.zero;
                     }
                     if (rear != null)
                     {
-                        rear.position = transform.TransformPoint(new Vector3(0.0f, +0.18f, -9.85f));
+                        rear.position = transform.TransformPoint(new Vector3(0.0f, +0.20f, -10.20f));
                         rear.localEulerAngles = new Vector3(0f, 180f, 0f);
                     }
                     if (land != null)
                     {
-                        land.position = transform.TransformPoint(new Vector3(0.0f, -0.82f, +6.40f));
+                        land.position = transform.TransformPoint(new Vector3(0.0f, -0.88f, +6.60f));
                         land.localEulerAngles = new Vector3(11.0f, 0f, 0f);
                         J16Compat035Plugin.SetField(tc, "landingCamVector", new Vector3(11.0f, 0f, 0f));
                     }
-                    J16Compat035Plugin.Log?.LogInfo("[J16Optics] Calibrated TargetCam mounts cleanly outside nose/tail & enabled zero-occlusion guard.");
+                    J16Compat035Plugin.Log?.LogInfo("[J16Optics] Calibrated TargetCam mounts cleanly outside nose/tail & enabled full-airframe zero-occlusion guard.");
                 }
                 catch { }
             }
@@ -396,16 +397,54 @@ namespace J16Compat035
 
         private void RefreshOwnRenderers()
         {
-            _nextRendererRefreshTime = Time.unscaledTime + 2.0f;
-            var all = GetComponentsInChildren<Renderer>(true);
-            int count = 0;
-            for (int i = 0; i < all.Length; i++)
-                if (all[i] != null) count++;
-            _ownRenderers = new Renderer[count];
-            _savedForceOff = new bool[count];
-            int k = 0;
-            for (int i = 0; i < all.Length; i++)
-                if (all[i] != null) _ownRenderers[k++] = all[i];
+            _nextRendererRefreshTime = Time.unscaledTime + 1.25f;
+            var unique = new HashSet<Renderer>();
+            void CollectFrom(Transform root)
+            {
+                if (root == null) return;
+                var rs = root.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < rs.Length; i++)
+                    if (rs[i] != null) unique.Add(rs[i]);
+            }
+
+            // 1. Root Aircraft hierarchy
+            CollectFrom(transform);
+
+            if (_ac != null)
+            {
+                // 2. ALL 33 unparented AeroParts / UnitParts in partLookup (nose radome, wings, LERX, canopy, tails!)
+                if (_ac.partLookup != null)
+                {
+                    for (int i = 0; i < _ac.partLookup.Count; i++)
+                    {
+                        var up = _ac.partLookup[i];
+                        if (up != null) CollectFrom(up.transform);
+                    }
+                }
+                if (_ac.cockpit != null) CollectFrom(_ac.cockpit.transform);
+
+                // 3. ALL Hardpoints, pylons, wingtip rails & mounted external missiles/bombs/pods!
+                if (_ac.weaponManager != null && _ac.weaponManager.hardpointSets != null)
+                {
+                    for (int si = 0; si < _ac.weaponManager.hardpointSets.Length; si++)
+                    {
+                        var hs = _ac.weaponManager.hardpointSets[si];
+                        if (hs == null || hs.hardpoints == null) continue;
+                        for (int hi = 0; hi < hs.hardpoints.Count; hi++)
+                        {
+                            var hp = hs.hardpoints[hi];
+                            if (hp == null) continue;
+                            CollectFrom(hp.transform);
+                            var sp = J16Compat035Plugin.GetField<GameObject>(hp, "spawnedPrefab");
+                            if (sp != null) CollectFrom(sp.transform);
+                        }
+                    }
+                }
+            }
+
+            _ownRenderers = new Renderer[unique.Count];
+            unique.CopyTo(_ownRenderers);
+            _savedForceOff = new bool[_ownRenderers.Length];
         }
 
         private void Update()
@@ -940,10 +979,38 @@ namespace J16Compat035
         private readonly Dictionary<int, float> _mcmThreatCooldown = new Dictionary<int, float>();
         private readonly Dictionary<int, float> _stationEmptySince = new Dictionary<int, float>();
         private readonly HashSet<int> _drfmRolledMissiles = new HashSet<int>();
+        private readonly HashSet<int> _seenMissileIds = new HashSet<int>();
         private readonly List<Aircraft> _hostileCache = new List<Aircraft>(16);
         private readonly List<Aircraft> _friendlyCache = new List<Aircraft>(16);
         private readonly List<Missile> _incomingMissilesCache = new List<Missile>(24);
+        private readonly List<float> _incomingDistSqBuf = new List<float>(24);
         private readonly List<(Unit unit, int priority, float dist)> _surfaceTargetsCache = new List<(Unit, int, float)>(32);
+
+        // Shared battlefield active-missile snapshot refreshed ONCE per 0.08s across ALL AI J-16s (v15.13 Perf!)
+        private static readonly List<Missile> _globalActiveMissiles = new List<Missile>(64);
+        private static float _globalMissilesUpdatedAt = -99f;
+        private static List<Missile> GetGlobalActiveMissiles()
+        {
+            float now = Time.time;
+            if (now - _globalMissilesUpdatedAt >= 0.08f || now < _globalMissilesUpdatedAt)
+            {
+                _globalMissilesUpdatedAt = now;
+                _globalActiveMissiles.Clear();
+                var allUnits = UnitRegistry.allUnits;
+                if (allUnits != null)
+                {
+                    for (int i = 0; i < allUnits.Count; i++)
+                        if (allUnits[i] is Missile ms && ms != null && !ms.disabled)
+                            _globalActiveMissiles.Add(ms);
+                }
+            }
+            return _globalActiveMissiles;
+        }
+
+        private float _nextTacticalBrainTime;
+        private Missile _cachedThreat;
+        private float _cachedThreatDist = 99999f;
+        private float _cachedThreatTti  = 99f;
 
         private void Awake()
         {
@@ -1058,12 +1125,12 @@ namespace J16Compat035
             var mws = _ac.GetMissileWarningSystem();
 
             Missile best = null;
-            var seenIds = new HashSet<int>();
+            _seenMissileIds.Clear();
 
             void ConsiderMissile(Missile m)
             {
                 if (m == null || m.disabled) return;
-                if (!seenIds.Add(m.GetInstanceID())) return;
+                if (!_seenMissileIds.Add(m.GetInstanceID())) return;
                 if (m.owner == _ac) return;
                 if (m.NetworkHQ != null && _ac.NetworkHQ != null && m.NetworkHQ == _ac.NetworkHQ) return;
 
@@ -1098,12 +1165,9 @@ namespace J16Compat035
                 if (um != null) for (int i = 0; i < um.Count; i++) ConsiderMissile(um[i]);
             }
 
-            var allUnits = UnitRegistry.allUnits;
-            if (allUnits != null)
-            {
-                for (int i = 0; i < allUnits.Count; i++)
-                    if (allUnits[i] is Missile ms) ConsiderMissile(ms);
-            }
+            var activeMissiles = GetGlobalActiveMissiles();
+            for (int i = 0; i < activeMissiles.Count; i++)
+                ConsiderMissile(activeMissiles[i]);
 
             dist = bestDist;
             if (best != null)
@@ -1125,12 +1189,28 @@ namespace J16Compat035
             Vector3 myFwd = _ac.transform.forward;
             bool useFlightDedup = FeatureOn(J16Compat035Plugin.AiEnableFlightZeroOverkill, true);
 
-            _incomingMissilesCache.Sort((a, b) =>
+            // Zero-GC in-place insertion sort by squared distance (replaces closure lambda Sort!)
+            _incomingDistSqBuf.Clear();
+            int mCnt = _incomingMissilesCache.Count;
+            for (int i = 0; i < mCnt; i++)
             {
-                float da = (a.GlobalPosition().AsVector3() - myPos).sqrMagnitude;
-                float db = (b.GlobalPosition().AsVector3() - myPos).sqrMagnitude;
-                return da.CompareTo(db);
-            });
+                var mi = _incomingMissilesCache[i];
+                _incomingDistSqBuf.Add(mi != null ? (mi.GlobalPosition().AsVector3() - myPos).sqrMagnitude : float.MaxValue);
+            }
+            for (int i = 1; i < mCnt; i++)
+            {
+                var km = _incomingMissilesCache[i];
+                float kd = _incomingDistSqBuf[i];
+                int j = i - 1;
+                while (j >= 0 && _incomingDistSqBuf[j] > kd)
+                {
+                    _incomingMissilesCache[j + 1] = _incomingMissilesCache[j];
+                    _incomingDistSqBuf[j + 1] = _incomingDistSqBuf[j];
+                    j--;
+                }
+                _incomingMissilesCache[j + 1] = km;
+                _incomingDistSqBuf[j + 1] = kd;
+            }
 
             // 1. REAL MISSILE-COUNTER-MISSILE (MCM 对弹拦截) with Flight-Wide Deduplication!
             if (now - _lastMcmLaunchTime >= 0.32f)
@@ -1911,16 +1991,33 @@ namespace J16Compat035
             if (tier >= 2 && !ShouldYieldForRefuelOrLanding())
             {
                 float dt = Mathf.Max(Time.fixedDeltaTime, 0.005f);
-                Missile threat = FindMostUrgentIncomingMissile(out float tDist, out float tti);
-                RunBossMcmInterception();
-                if (threat != null) RunBossDrfmDefense(threat, tDist, tti);
-                RunBossWsoMultiTargetFireControl();
-                RunBossWsoStrikeAndSead();
-                RunBossInFlightTacticalRearm();
+                float now = Time.time;
+                // v15.13 Perf: throttle heavy tactical scanning/WSO loops to 10 Hz (0.10s) while keeping 50 Hz physics smooth!
+                if (now >= _nextTacticalBrainTime)
+                {
+                    _nextTacticalBrainTime = now + 0.10f;
+                    _cachedThreat = FindMostUrgentIncomingMissile(out _cachedThreatDist, out _cachedThreatTti);
+                    RunBossMcmInterception();
+                    RunBossWsoMultiTargetFireControl();
+                    RunBossWsoStrikeAndSead();
+                    RunBossInFlightTacticalRearm();
+                }
+                else if (_cachedThreat != null && _cachedThreat.disabled)
+                {
+                    _cachedThreat = null;
+                    _cachedThreatDist = 99999f;
+                    _cachedThreatTti = 99f;
+                }
+
+                if (_cachedThreat != null)
+                {
+                    _cachedThreatDist = Vector3.Distance(_ac.GlobalPosition().AsVector3(), _cachedThreat.GlobalPosition().AsVector3());
+                    RunBossDrfmDefense(_cachedThreat, _cachedThreatDist, _cachedThreatTti);
+                }
 
                 // True WVR Pugachev's Cobra Reversal takes priority when a bandit chases our 6 o'clock!
-                if (!TryTriggerAndRunCobraReversal(dt, threat, tDist))
-                    ApplyBossTvcSuperManeuver(dt, threat, tDist);
+                if (!TryTriggerAndRunCobraReversal(dt, _cachedThreat, _cachedThreatDist))
+                    ApplyBossTvcSuperManeuver(dt, _cachedThreat, _cachedThreatDist);
             }
         }
     }

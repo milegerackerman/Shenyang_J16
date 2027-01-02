@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using TMPro;
 using UnityEngine;
@@ -24,10 +25,10 @@ namespace J16Compat035
         private const float AtlasH = 704f;
         private const float HalfH = 352f;
         private const float BootDuration = 4.20f;
-        private const float MirrorInterval = 1f / 24f;
         private const int MaxBlips = 24;
         private const int MaxBlipTags = 8;
         private const float RadarMaxRangeM = 120000f;
+        private static readonly string[] SmsLabels = { "GUN", "TNL", "INT", "INW", "MDW", "OTW", "TIP", "AUX" };
 
         private static readonly Color ColBg      = new Color(0.016f, 0.043f, 0.063f, 1.00f);
         private static readonly Color ColEmerald = new Color(0.19f,  0.95f,  0.56f,  1.00f);
@@ -44,7 +45,8 @@ namespace J16Compat035
 
         private Aircraft _ac;
         private J16DamageModelSync _dmgSync;
-        private TailHook _tailHook;
+        private FlareEjector _flareEjector;
+        private J16DragChuteController _dragChute;
         private Airbrake[] _airbrakes;
         private GameObject _studioRoot;
         private Camera _camL, _camR, _camIsfd;
@@ -53,7 +55,7 @@ namespace J16Compat035
         private Camera _mirrorCam;
         private RenderTexture _mirrorRt;
         private int _offscreenRendererIdx = 3;
-        private GameObject _targetCamGo, _landingCamGo;
+        private GameObject _targetCamGo, _landingCamGo, _scopeClipGo;
         private Sprite _backdropSprite, _isfdOverlaySprite, _avicLogoSprite, _diamondSprite, _hostileSprite, _friendlySprite, _dotSprite, _sweepGradSprite;
 
         private Material _mfdLMat, _mfdRMat, _isfdMat;
@@ -120,10 +122,66 @@ namespace J16Compat035
         private float _smoothG = 1.0f;
 
         private float _nextRenderTime;
+        private float _nextCamLTime;
+        private float _nextCamRTime;
+        private float _nextCamITime;
         private float _nextMirrorTime;
         private float _nextTextTime;
         private float _nextDimmerTime;
+        private float _lastLogicStamp;
+        private float _camLInterval = 1f / 16f;
+        private float _camRInterval = 1f / 10f;
+        private float _camIInterval = 1f / 20f;
+        private float _mirrorInterval = 1f / 14f;
+        private int _mirrorRtW = 512;
+        private int _mirrorRtH = 192;
+        private float _mirrorFarClip = 4800f;
+        private bool _mirrorEnabledByCfg = true;
+        private int _rrCursor;
         private bool _initialized;
+
+        private readonly Dictionary<GameObject, Weapon[]> _spawnedWeaponsCache = new Dictionary<GameObject, Weapon[]>(16);
+        private readonly int[] _perHpAmmoBuf = new int[2];
+
+        private static void SetTextIfChanged(TextMeshProUGUI tmp, string val)
+        {
+            if (tmp != null && !string.Equals(tmp.text, val, StringComparison.Ordinal))
+                tmp.text = val;
+        }
+
+        private void ResolvePerformanceProfile()
+        {
+            string preset = J16Compat035Plugin.PerformancePreset != null
+                ? (J16Compat035Plugin.PerformancePreset.Value ?? "Balanced").Trim()
+                : "Balanced";
+            _mirrorEnabledByCfg = J16Compat035Plugin.EnableRealRearviewMirror == null || J16Compat035Plugin.EnableRealRearviewMirror.Value;
+
+            if (preset.Equals("High", StringComparison.OrdinalIgnoreCase))
+            {
+                _camLInterval   = 1f / 22f;
+                _camRInterval   = 1f / 15f;
+                _camIInterval   = 1f / 25f;
+                _mirrorInterval = 1f / 20f;
+                _mirrorRtW = 768; _mirrorRtH = 288; _mirrorFarClip = 7500f;
+            }
+            else if (preset.Equals("Performance", StringComparison.OrdinalIgnoreCase))
+            {
+                _camLInterval   = 1f / 12f;
+                _camRInterval   = 1f / 8f;
+                _camIInterval   = 1f / 15f;
+                _mirrorInterval = 1f / 10f;
+                _mirrorRtW = 384; _mirrorRtH = 144; _mirrorFarClip = 3200f;
+            }
+            else
+            {
+                // Balanced (default): 1-cam/frame staggered MFDs + 512x192 14Hz gaze-culled mirror (4x fewer mirror pixels!)
+                _camLInterval   = 1f / 16f;
+                _camRInterval   = 1f / 10f;
+                _camIInterval   = 1f / 20f;
+                _mirrorInterval = 1f / 14f;
+                _mirrorRtW = 512; _mirrorRtH = 192; _mirrorFarClip = 4800f;
+            }
+        }
 
         private static Vector2 PxToUi(float px, float py) => new Vector2(px - 512f, HalfH - py);
 
@@ -207,6 +265,12 @@ namespace J16Compat035
                     if (ch != _targetCamGo && ch != _landingCamGo) ch.SetActive(false);
                 }
             }
+            var tacScanLine = J16Compat035Plugin.GetField<Image>(tac, "scanLine");
+            if (tacScanLine != null) tacScanLine.enabled = false;
+            var tacRadarCone = J16Compat035Plugin.GetField<Image>(tac, "radarCone");
+            if (tacRadarCone != null) tacRadarCone.enabled = false;
+            // Stop TacScreen.Update() from mutating scanLine/radarCone/screenMaterial; C# TargetCam.onCamToggle still fires!
+            tac.enabled = false;
             canvas.enabled = false;
 
             var bgAtlas = CreatePanel(canvasRt, "MilBackdropAtlas", Vector2.zero, new Vector2(AtlasW, AtlasH), Color.white);
@@ -239,10 +303,11 @@ namespace J16Compat035
             }
             catch { _offscreenRendererIdx = 3; }
 
-            // Create 3 independent 1024x704 RTs (strictly <= 1280x720 min screen res -> NEVER inflates URP RTHandleSystem!)
+            // Create 3 independent 1024x704 RTs with depthBuffer=0 (pure 2D UI canvases draw in strict sibling order
+            // -> ZERO 16-bit depth-buffer Z-fighting black lines between TargetCam PiP and B-Scope layers!)
             RenderTexture MakeTileRt(string rtName)
             {
-                var rt = new RenderTexture((int)TileW, (int)TileH, 16, RenderTextureFormat.ARGB32)
+                var rt = new RenderTexture((int)TileW, (int)TileH, 0, RenderTextureFormat.ARGB32)
                 {
                     name = rtName,
                     filterMode = FilterMode.Bilinear,
@@ -268,7 +333,7 @@ namespace J16Compat035
                 c.aspect = TileW / TileH;
                 c.nearClipPlane = 0.05f;
                 c.farClipPlane = 10f;
-                c.cullingMask = (1 << StudioLayer) | (1 << 5);
+                c.cullingMask = (1 << StudioLayer);
                 c.clearFlags = CameraClearFlags.SolidColor;
                 c.backgroundColor = ColBg;
                 c.targetTexture = targetRt;
@@ -328,11 +393,14 @@ namespace J16Compat035
             _bounceLight.color = new Color(0.18f, 0.64f, 0.72f);
             _bounceLight.intensity = 0.02f;
             _bounceLight.shadows = LightShadows.None;
+            _bounceLight.cullingMask = PhysicsLayers.CockpitMask;
             _bounceLight.enabled = false;
 
-            _tailHook  = ac.GetComponentInChildren<TailHook>(true);
+            _flareEjector = ac.GetComponentInChildren<FlareEjector>(true);
+            _dragChute    = ac.GetComponent<J16DragChuteController>();
             _airbrakes = ac.GetComponentsInChildren<Airbrake>(true);
             _dmgSync   = ac.GetComponent<J16DamageModelSync>();
+            ResolvePerformanceProfile();
             SetupRealRearviewMirrors();
             UpdateBoot(0f);
             // Zero manual Camera.Render() calls: Unity 6 URP RenderGraph schedules enabled cameras cleanly on first cockpit frame!
@@ -360,11 +428,21 @@ namespace J16Compat035
         private void SetupRealRearviewMirrors()
         {
             if (_ac == null || _mirrorMat == null) return;
+            if (!_mirrorEnabledByCfg)
+            {
+                // Mirror camera disabled by [Performance] EnableRealRearviewMirror=false -> clean dark tinted glass, zero 3D render pass!
+                _mirrorMat.SetColor("_BaseColor", new Color(0.06f, 0.08f, 0.11f, 1f));
+                _mirrorMat.SetFloat("_Metallic", 0.85f);
+                _mirrorMat.SetFloat("_Smoothness", 0.90f);
+                _mirrorMat.DisableKeyword("_EMISSION");
+                _mirrorMat.SetColor("_EmissionColor", Color.black);
+                return;
+            }
             try
             {
-                _mirrorRt = new RenderTexture(1024, 384, 16, RenderTextureFormat.ARGB32)
+                _mirrorRt = new RenderTexture(_mirrorRtW, _mirrorRtH, 16, RenderTextureFormat.ARGB32)
                 {
-                    name = "J16_RealRearMirror_1024x384_RT",
+                    name = $"J16_RealRearMirror_{_mirrorRtW}x{_mirrorRtH}_RT",
                     filterMode = FilterMode.Bilinear,
                     wrapMode = TextureWrapMode.Clamp,
                     useMipMap = false
@@ -379,13 +457,13 @@ namespace J16Compat035
 
                 _mirrorCam = _mirrorCamGo.AddComponent<Camera>();
                 _mirrorCam.fieldOfView = 50.0f;
-                _mirrorCam.aspect = 1024f / 384f;
+                _mirrorCam.aspect = (float)_mirrorRtW / Mathf.Max(1, _mirrorRtH);
                 _mirrorCam.nearClipPlane = 0.40f;
-                _mirrorCam.farClipPlane = 10000f;
+                _mirrorCam.farClipPlane = _mirrorFarClip;
                 _mirrorCam.clearFlags = CameraClearFlags.Skybox;
                 _mirrorCam.allowHDR = false; // Zero night HDR bloom whiteout!
                 _mirrorCam.allowMSAA = false;
-                _mirrorCam.useOcclusionCulling = false;
+                _mirrorCam.useOcclusionCulling = true;
                 _mirrorCam.depth = -11f;
                 int baseMask = Camera.main != null ? Camera.main.cullingMask : ~0;
                 _mirrorCam.cullingMask = baseMask & ~(1 << StudioLayer) & ~(1 << 3) & ~(1 << 5);
@@ -411,10 +489,26 @@ namespace J16Compat035
 
         private void SetAllOffscreenCamsEnabled(bool mfdEnabled, bool mirrorEnabled)
         {
-            if (_camL != null && _camL.enabled != mfdEnabled) _camL.enabled = mfdEnabled;
-            if (_camR != null && _camR.enabled != mfdEnabled) _camR.enabled = mfdEnabled;
-            if (_camIsfd != null && _camIsfd.enabled != mfdEnabled) _camIsfd.enabled = mfdEnabled;
-            if (_mirrorCam != null && _mirrorCam.enabled != mirrorEnabled) _mirrorCam.enabled = mirrorEnabled;
+            SetOffscreenCams(mfdEnabled, mfdEnabled, mfdEnabled, mirrorEnabled);
+        }
+
+        private void SetOffscreenCams(bool enL, bool enR, bool enI, bool enM)
+        {
+            if (_camL != null && _camL.enabled != enL) _camL.enabled = enL;
+            if (_camR != null && _camR.enabled != enR) _camR.enabled = enR;
+            if (_camIsfd != null && _camIsfd.enabled != enI) _camIsfd.enabled = enI;
+            if (_mirrorCam != null && _mirrorCam.enabled != enM) _mirrorCam.enabled = enM;
+        }
+
+        private bool IsLookingNearMirrors()
+        {
+            var mc = Camera.main;
+            if (mc == null || _ac == null) return true;
+            Vector3 look = mc.transform.forward;
+            float dotFwd = Vector3.Dot(look, _ac.transform.forward);
+            float dotUp  = Vector3.Dot(look, _ac.transform.up);
+            // Mirrors sit on upper forward canopy arch: skip 3D mirror render when looking down at MFDs or far behind!
+            return dotFwd > 0.28f && dotUp > -0.34f;
         }
 
         private void OnDestroy()
@@ -533,6 +627,7 @@ namespace J16Compat035
         {
             // Scope active box matches 1024x704 backdrop: px=[66..820] (ctr 443, W=754), py=[92..618] (ctr 355, H=526)!
             var scopeClip = new GameObject("ScopeClip", typeof(RectTransform), typeof(RectMask2D));
+            _scopeClipGo = scopeClip;
             var scRt = scopeClip.GetComponent<RectTransform>();
             scRt.SetParent(root, false);
             scRt.anchorMin = scRt.anchorMax = scRt.pivot = new Vector2(0.5f, 0.5f);
@@ -583,10 +678,21 @@ namespace J16Compat035
                 if (rt == null) return;
                 rt.SetParent(root, false);
                 rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
-                rt.anchoredPosition = PxToUi(443f, 355f);
-                rt.sizeDelta = new Vector2(754f, 526f);
+                Vector2 uiPos = PxToUi(443f, 355f);
+                rt.anchoredPosition3D = new Vector3(uiPos.x, uiPos.y, 0f);
+                rt.localRotation = Quaternion.identity;
                 rt.localScale = Vector3.one;
+                rt.sizeDelta = new Vector2(754f, 526f);
                 rt.SetAsLastSibling();
+
+                // Clean tiny 0.4% UV inset prevents dark 1px RenderTexture border bleed on TargetCam PiP edges
+                var rawImg = camGo.GetComponent<RawImage>();
+                if (rawImg != null)
+                {
+                    rawImg.color = Color.white;
+                    rawImg.uvRect = new Rect(0.004f, 0.004f, 0.992f, 0.992f);
+                }
+                SetLayerRecursive(camGo, StudioLayer);
             }
             MountNativeCam(_targetCamGo);
             MountNativeCam(_landingCamGo);
@@ -668,7 +774,7 @@ namespace J16Compat035
             _pillBrk  = CreateTxt(root, "PBrk",  "SPDBRK",  font, 19, ColSlate,   PxToUi(429f, 623f), new Vector2(150f, 30f), TextAlignmentOptions.Center);
             _pillAb   = CreateTxt(root, "PAb",   "MIL DRY", font, 19, ColEmerald, PxToUi(595f, 623f), new Vector2(150f, 30f), TextAlignmentOptions.Center);
             _pillFlcs = CreateTxt(root, "PFlcs", "FLCS ON", font, 19, ColCyan,    PxToUi(761f, 623f), new Vector2(150f, 30f), TextAlignmentOptions.Center);
-            _pillHook = CreateTxt(root, "PHook", "HOOK --", font, 19, ColSlate,   PxToUi(927f, 623f), new Vector2(150f, 30f), TextAlignmentOptions.Center);
+            _pillHook = CreateTxt(root, "PCm",   "CM 120",  font, 19, ColEmerald, PxToUi(927f, 623f), new Vector2(150f, 30f), TextAlignmentOptions.Center);
         }
 
         private void BuildIsfdHorizon(RectTransform root, TMP_FontAsset font)
@@ -1099,35 +1205,57 @@ namespace J16Compat035
                     if (_isfdMat   != null) _isfdMat.SetColor("_EmissionColor", Color.white * isfdMul);
                     if (_bounceLight != null) _bounceLight.intensity = Mathf.Lerp(0.02f, 0.14f, nightT);
 
-                    if (Camera.main != null && FlightHud.i != null)
+                    if (FlightHud.i != null)
                     {
+                        // Never dim HMDCenter on look-down (keeps Legacy 2D HMD & Weapons/CM fully readable!)
                         var hmd = J16Compat035Plugin.GetField<Transform>(FlightHud.i, "HMDCenter");
                         if (hmd != null)
                         {
-                            var cg = hmd.GetComponent<CanvasGroup>() ?? hmd.gameObject.AddComponent<CanvasGroup>();
-                            Vector3 fwdLoc = _ac.transform.InverseTransformDirection(Camera.main.transform.forward);
-                            float lookDownDeg = -Mathf.Asin(Mathf.Clamp(fwdLoc.y, -1f, 1f)) * Mathf.Rad2Deg;
-                            cg.alpha = Mathf.Lerp(cg.alpha, lookDownDeg > 16f ? 0.06f : 1.0f, 0.35f);
+                            var cg = hmd.GetComponent<CanvasGroup>();
+                            if (cg != null && cg.alpha < 0.99f) cg.alpha = 1.0f;
                         }
                     }
                 }
 
-                // Native Unity 6 URP RenderGraph camera scheduling (ZERO manual Camera.Render() calls!):
-                // Enable mirror camera for 1 frame at 24 Hz; disable on intervening frames so RT holds last frame cleanly!
-                bool renderMirrorThisFrame = false;
-                if (_mirrorCam != null && Time.time >= _nextMirrorTime)
+                // Hide B-Scope underlay whenever TargetCam or LandingCam PiP is active -> zero sweep/blip/line bleed-through!
+                if (_scopeClipGo != null)
                 {
-                    _nextMirrorTime = Time.time + MirrorInterval;
-                    if (Camera.main != null)
-                        _mirrorCam.cullingMask = Camera.main.cullingMask & ~(1 << StudioLayer) & ~(1 << 3) & ~(1 << 5);
-                    renderMirrorThisFrame = true;
+                    bool camActive = (_targetCamGo != null && _targetCamGo.activeSelf)
+                                  || (_landingCamGo != null && _landingCamGo.activeSelf);
+                    if (_scopeClipGo.activeSelf == camActive)
+                        _scopeClipGo.SetActive(!camActive);
                 }
 
-                bool renderMfdThisFrame = Time.time >= _nextRenderTime;
-                if (renderMfdThisFrame)
+                // Native Unity 6 URP RenderGraph STRICT 1-CAMERA-PER-FRAME STAGGERED SCHEDULER (v15.13):
+                // Eliminates 4-camera frame spikes completely & skips rearview mirror when looking away from canopy arch!
+                float now = Time.time;
+                float intL = _bootActive ? 0.042f : _camLInterval;
+                float intR = _bootActive ? 0.042f : _camRInterval;
+                float intI = _bootActive ? 0.042f : _camIInterval;
+
+                bool dueL = (_camL != null) && (now >= _nextCamLTime);
+                bool dueR = (_camR != null) && (now >= _nextCamRTime);
+                bool dueI = (_camIsfd != null) && (now >= _nextCamITime);
+                bool dueM = (_mirrorCam != null) && (now >= _nextMirrorTime) && IsLookingNearMirrors();
+
+                bool runL = false, runR = false, runI = false, runM = false;
+                // Round-robin pick at most ONE camera per frame so frame times stay butter-flat!
+                for (int tries = 0; tries < 4; tries++)
                 {
-                    float dt = _nextRenderTime > 0f ? Mathf.Clamp(Time.time - (_nextRenderTime - 0.04f), 0.01f, 0.25f) : 0.04f;
-                    _nextRenderTime = Time.time + 0.04f;
+                    int slot = (_rrCursor + tries) & 3;
+                    if (slot == 0 && dueI) { runI = true; _nextCamITime   = now + intI;            _rrCursor = (slot + 1) & 3; break; }
+                    if (slot == 1 && dueL) { runL = true; _nextCamLTime   = now + intL;            _rrCursor = (slot + 1) & 3; break; }
+                    if (slot == 2 && dueM) { runM = true; _nextMirrorTime = now + _mirrorInterval; _rrCursor = (slot + 1) & 3; break; }
+                    if (slot == 3 && dueR) { runR = true; _nextCamRTime   = now + intR;            _rrCursor = (slot + 1) & 3; break; }
+                }
+
+                if (runM && Camera.main != null)
+                    _mirrorCam.cullingMask = Camera.main.cullingMask & ~(1 << StudioLayer) & ~(1 << 3) & ~(1 << 5);
+
+                if (runL || runR || runI)
+                {
+                    float dt = _lastLogicStamp > 0f ? Mathf.Clamp(now - _lastLogicStamp, 0.008f, 0.25f) : 0.04f;
+                    _lastLogicStamp = now;
 
                     if (_ac.rb != null)
                     {
@@ -1143,21 +1271,21 @@ namespace J16Compat035
                     }
 
                     UpdateBoot(dt);
-                    UpdateIsfdAndSweep(dt);
+                    if (runI || runL) UpdateIsfdAndSweep(dt);
 
-                    if (Time.time >= _nextTextTime)
+                    if ((runR || runL) && now >= _nextTextTime)
                     {
-                        _nextTextTime = Time.time + 0.125f;
+                        _nextTextTime = now + 0.14f;
                         UpdateTelemetryAndSms();
                     }
-                    if (Time.time >= _radarScanTimer)
+                    if (runL && now >= _radarScanTimer)
                     {
-                        _radarScanTimer = Time.time + 0.22f;
+                        _radarScanTimer = now + 0.25f;
                         UpdateBScopeBlips();
                     }
                 }
 
-                SetAllOffscreenCamsEnabled(renderMfdThisFrame, renderMirrorThisFrame);
+                SetOffscreenCams(runL, runR, runI, runM);
             }
             catch { }
         }
@@ -1349,29 +1477,47 @@ namespace J16Compat035
 
             if (_pillGear != null) { _pillGear.text = gearDn ? "GEAR DN" : "GEAR UP"; _pillGear.color = gearDn ? ColEmerald : ColSlate; }
             if (_pillFlap != null) { bool flp = gearDn && _ac.speed >= 8f && _ac.speed < 130f; _pillFlap.text = flp ? "FLP 20°" : "FLP 0°"; _pillFlap.color = flp ? ColCyan : ColSlate; }
-            if (_pillBrk  != null) { _pillBrk.text  = brkOn ? "BRK OUT" : "SPDBRK";   _pillBrk.color  = brkOn ? ColAmber : ColSlate; }
+            if (_pillBrk != null)
+            {
+                if (_dragChute == null) _dragChute = _ac.GetComponent<J16DragChuteController>();
+                if (_dragChute != null && _dragChute.IsDeployed)
+                {
+                    bool col = _dragChute.State == J16DragChuteController.ChuteState.Collapsing;
+                    SetTextIfChanged(_pillBrk, col ? "CHUTE--" : "CHUTE");
+                    _pillBrk.color = col ? ColAmber : ColEmerald;
+                }
+                else
+                {
+                    SetTextIfChanged(_pillBrk, brkOn ? "BRK OUT" : "SPDBRK");
+                    _pillBrk.color = brkOn ? ColAmber : ColSlate;
+                }
+            }
             if (_pillAb   != null) { _pillAb.text   = ab ? "AB MAX" : "MIL DRY";      _pillAb.color   = ab ? ColRed : ColEmerald; }
             if (_pillFlcs != null) { _pillFlcs.text = assistOn ? "FLCS ON" : "COBRA"; _pillFlcs.color = assistOn ? ColCyan : ColAmber; }
             if (_pillHook != null)
             {
-                if (_tailHook == null) _tailHook = _ac.GetComponentInChildren<TailHook>(true);
-                if (_tailHook == null) { _pillHook.text = "HOOK --"; _pillHook.color = ColSlate; }
-                else { bool hd = J16Compat035Plugin.GetField<bool>(_tailHook, "deployed"); _pillHook.text = hd ? "HOOK DN" : "HOOK UP"; _pillHook.color = hd ? ColAmber : ColEmerald; }
+                if (_flareEjector == null) _flareEjector = _ac.GetComponentInChildren<FlareEjector>(true);
+                if (_flareEjector == null) { _pillHook.text = "CM --"; _pillHook.color = ColSlate; }
+                else
+                {
+                    int cmAmmo = _flareEjector.GetAmmo();
+                    _pillHook.text  = $"CM {cmAmmo}";
+                    _pillHook.color = cmAmmo > 30 ? ColEmerald : (cmAmmo > 0 ? ColAmber : ColRed);
+                }
             }
 
             if (_ac.weaponManager != null && _ac.weaponManager.hardpointSets != null)
             {
                 var curStation = _ac.weaponManager.currentWeaponStation;
                 var sets = _ac.weaponManager.hardpointSets;
-                string[] labels = { "GUN", "TNL", "INT", "INW", "MDW", "OTW", "TIP", "HK " };
                 string activeMode = "NAV";
+                if (_spawnedWeaponsCache.Count > 24) _spawnedWeaponsCache.Clear();
                 for (int i = 0; i < 8; i++)
                 {
                     if (_smsNameTxt[i] == null) continue;
                     if (i >= sets.Length || sets[i] == null)
                     {
-                        _smsNameTxt[i].text = $"{labels[i]}  ---"; _smsNameTxt[i].color = ColSlate;
-                        _smsQtyTxt[i].text = "0"; _smsQtyTxt[i].color = ColSlate;
+                        SetTextIfChanged(_smsNameTxt[i], ""); SetTextIfChanged(_smsQtyTxt[i], "");
                         if (_smsRowHi[i] != null) _smsRowHi[i].enabled = false;
                         continue;
                     }
@@ -1380,7 +1526,7 @@ namespace J16Compat035
                         ? hs.mount.WeaponMount.mountName : "---";
                     if (wName.Length > 18) wName = wName.Substring(0, 18);
                     int ammo = 0;
-                    int[] perHpAmmo = { 0, 0 };
+                    _perHpAmmoBuf[0] = 0; _perHpAmmoBuf[1] = 0;
                     if (hs.hardpoints != null)
                     {
                         for (int h = 0; h < hs.hardpoints.Count; h++)
@@ -1392,9 +1538,17 @@ namespace J16Compat035
                                 foreach (var bw in hp.BuiltInWeapons) if (bw != null) hAmmo += bw.GetAmmoTotal();
                             var sp = J16Compat035Plugin.GetField<GameObject>(hp, "spawnedPrefab");
                             if (sp != null)
-                                foreach (var w in sp.GetComponentsInChildren<Weapon>(true)) if (w != null) hAmmo += w.GetAmmoTotal();
+                            {
+                                if (!_spawnedWeaponsCache.TryGetValue(sp, out var cachedWs) || cachedWs == null)
+                                {
+                                    cachedWs = sp.GetComponentsInChildren<Weapon>(true);
+                                    _spawnedWeaponsCache[sp] = cachedWs;
+                                }
+                                for (int wi = 0; wi < cachedWs.Length; wi++)
+                                    if (cachedWs[wi] != null) hAmmo += cachedWs[wi].GetAmmoTotal();
+                            }
                             ammo += hAmmo;
-                            if (h < 2) perHpAmmo[h] = hAmmo;
+                            if (h < 2) _perHpAmmoBuf[h] = hAmmo;
                         }
                     }
                     bool active = curStation != null && curStation.WeaponInfo != null
@@ -1404,9 +1558,9 @@ namespace J16Compat035
                         activeMode = (i == 0) ? "GUN" : (wName.IndexOf("AAM", StringComparison.OrdinalIgnoreCase) >= 0 ? "A/A" : "A/G");
 
                     Color rowCol = active ? ColCyan : (ammo > 0 ? ColEmerald : ColSlate);
-                    _smsNameTxt[i].text  = $"{labels[i]}  {wName}";
+                    SetTextIfChanged(_smsNameTxt[i], $"{SmsLabels[i]}  {wName}");
                     _smsNameTxt[i].color = rowCol;
-                    _smsQtyTxt[i].text   = ammo.ToString();
+                    SetTextIfChanged(_smsQtyTxt[i], ammo.ToString());
                     _smsQtyTxt[i].color  = active ? ColWhite : rowCol;
                     if (_smsRowHi[i] != null) _smsRowHi[i].enabled = active;
 
@@ -1416,13 +1570,13 @@ namespace J16Compat035
                         for (int side = 0; side < 2; side++)
                         {
                             if (_pylonDots[d0 + side] == null) continue;
-                            bool hasOrd = perHpAmmo[side] > 0;
+                            bool hasOrd = _perHpAmmoBuf[side] > 0;
                             _pylonDots[d0 + side].color = active ? (hasOrd ? ColCyan : ColAmber)
                                                                  : (hasOrd ? ColEmerald : new Color(0.16f, 0.25f, 0.30f, 0.65f));
                         }
                     }
                 }
-                if (_sbModeTxt != null) { _sbModeTxt.text = activeMode; _sbModeTxt.color = activeMode == "A/A" ? ColCyan : (activeMode == "A/G" ? ColAmber : ColEmerald); }
+                if (_sbModeTxt != null) { SetTextIfChanged(_sbModeTxt, activeMode); _sbModeTxt.color = activeMode == "A/A" ? ColCyan : (activeMode == "A/G" ? ColAmber : ColEmerald); }
             }
         }
 
